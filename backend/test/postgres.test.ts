@@ -1,0 +1,51 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Pool } from "pg";
+import { randomUUID } from "node:crypto";
+import { PostgresStore } from "../src/store.js";
+import { addPlayer, hostAction, submitAnswer, expire } from "../src/domain.js";
+import { quiz } from "./fixture.js";
+
+test(
+	"PostgreSQL serializes concurrent writes and preserves sessions across store instances",
+	{
+		skip: !process.env.TEST_DATABASE_URL,
+		timeout: 15000,
+	},
+	async () => {
+		const schema = "test_" + randomUUID().replaceAll("-", "");
+		const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+		const pool = new Pool({
+			connectionString: process.env.TEST_DATABASE_URL,
+			options: "-c search_path=" + schema,
+		});
+		try {
+			await admin.query("CREATE SCHEMA " + schema);
+			process.env.SCHEMA_PATH ??= "../db/schema.sql";
+			const store = new PostgresStore(pool);
+			await store.init();
+			const room = await store.createRoom(quiz);
+			const [a, b] = await Promise.all([
+				store.mutate(room.code, (r) => addPlayer(r, "Alice")),
+				store.mutate(room.code, (r) => addPlayer(r, "Bob")),
+			]);
+			const version = (await store.getRoom(room.code)).version;
+			await store.mutate(room.code, (r) => hostAction(r, "start", version, 1000));
+			const qid = quiz.questions[0].id;
+			await Promise.all([
+				store.mutate(room.code, (r) => submitAnswer(r, a.result.id, qid, 1, 2000)),
+				store.mutate(room.code, (r) => submitAnswer(r, b.result.id, qid, 0, 2000)),
+				store.mutate(room.code, (r) => submitAnswer(r, a.result.id, qid, 1, 2000)),
+			]);
+			const restarted = new PostgresStore(pool);
+			assert.equal((await restarted.getRoom(room.code)).answers.length, 2);
+			assert.deepEqual(await restarted.due(6000), [room.code]);
+			await restarted.mutate(room.code, (r) => expire(r, 6000));
+			assert.equal((await restarted.getRoom(room.code)).phase, "closed");
+		} finally {
+			await pool.end();
+			await admin.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+			await admin.end();
+		}
+	},
+);

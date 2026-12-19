@@ -1,0 +1,25 @@
+import type { QuizInput } from "../../shared/types.js";
+export const quiz: QuizInput = {
+	title: { en: "Test quiz", ja: "テスト" },
+	branding: { name: "", accent: "#3659c9" },
+	questions: [
+		{
+			id: "550e8400-e29b-41d4-a716-446655440000",
+			text: { en: "2 + 2?", ja: "2 + 2 は？" },
+			options: [{ en: "3" }, { en: "4" }],
+			correctIndex: 1,
+			seconds: 5,
+			points: 1000,
+			speedBonus: 500,
+		},
+		{
+			id: "550e8400-e29b-41d4-a716-446655440001",
+			text: { en: "3 + 3?" },
+			options: [{ en: "6" }, { en: "7" }],
+			correctIndex: 0,
+			seconds: 5,
+			points: 1000,
+			speedBonus: 0,
+		},
+	],
+};

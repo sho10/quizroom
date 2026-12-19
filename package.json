@@ -1,0 +1,21 @@
+{
+	"name": "quiz-hosting-platform",
+	"version": "1.0.0",
+	"private": true,
+	"workspaces": [
+		"backend",
+		"frontend"
+	],
+	"scripts": {
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"test": "npm run test -w backend",
+		"build": "npm run build -w backend && npm run build -w frontend",
+		"start": "node backend/dist/backend/src/server.js",
+		"dev:backend": "node --import tsx --watch backend/src/server.ts",
+		"dev:frontend": "npm run dev -w frontend"
+	},
+	"devDependencies": {
+		"prettier": "3.6.2"
+	}
+}
