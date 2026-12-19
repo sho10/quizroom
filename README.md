@@ -48,6 +48,12 @@ docker compose start
 
 Avoid `docker compose down -v` unless you deliberately want to delete all stored quizzes and rooms.
 
+### Present on a projector
+
+Select **Open Presentation** in the live host screen and move the new tab to the projector. On another device, open the same site at `/present/ABC123`, replacing ABC123 with the room code. Select **Fullscreen** and choose English or Japanese on the display.
+
+Anyone with the room code can watch without signing in or joining as a player. The public view includes display names and scores. Use **Show Leaderboard** after revealing an answer and **Show Answer** to return to the distribution. The display remembers this choice on refresh, follows the next question automatically and shows final standings when the quiz ends.
+
 ### Optional: host on a trusted local network
 
 The default port mapping binds to loopback only, so other devices cannot reach it. To play with phones on the same trusted Wi-Fi network, copy `.env.example` to `.env`, set `BIND_HOST=0.0.0.0`, and set `APP_ORIGIN` to the exact URL people will use (for example `http://192.168.1.10:3002`, substituting your computer's actual LAN IP). Set strong unique `HOST_ACCESS_KEY` and `COOKIE_SECRET`. Start the app again with `docker compose up -d` to apply changes. Use the same configured LAN URL on all devices.
@@ -59,6 +65,7 @@ Only do this on a trusted network. HTTP traffic is unencrypted, and every holder
 ```mermaid
 flowchart LR
     H[Host browser] <-->|REST and Socket.IO| A[Express and Socket.IO]
+    P[Presentation screen] <-->|Read-only Socket.IO| A
     G[Guest browsers] <-->|Socket.IO and join API| A
     A <-->|Row-locked transactions| P[(PostgreSQL)]
     A <-->|Atomic rate limits| R[(Redis)]
@@ -102,7 +109,7 @@ Incorrect answers receive zero points. Set the speed bonus to zero for fixed sco
 | GET                | /api/rooms/:code/analytics          | Host, finished rooms            |
 | GET                | /api/rooms/:code/export.csv         | Host, finished rooms            |
 
-Socket.IO handshake accepts the room code and either the host cookie or the participant token. `room:state` delivers authoritative snapshots. `host:action` accepts an action and expected version; `answer` accepts a question ID and answer index. Both acknowledge success or validation errors.
+The Socket.IO handshake requires a room code and role. Hosts need a host cookie, guests need a participant token and presenters have read-only access with the code alone. `room:state` delivers authoritative snapshots. `host:action` accepts an action and expected version; `answer` accepts a question ID and answer index. Both acknowledge success or validation errors.
 
 ## Project structure
 

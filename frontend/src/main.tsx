@@ -10,6 +10,7 @@ import { Editor } from "./Editor";
 import { Live, type Identity } from "./Live";
 import { Results } from "./Results";
 import "./style.css";
+import { Presentation } from "./Presentation";
 type Page = "home" | "library" | "editor" | "live" | "results";
 function getStored<T>(key: string): T | null {
 	try {
@@ -18,6 +19,8 @@ function getStored<T>(key: string): T | null {
 		return null;
 	}
 }
+const code = location.pathname.match(/^\/present\/([^/]+)\/?$/i)?.[1];
+const presenter = code ? { code: code.toUpperCase(), role: "presenter" as const } : null;
 function App() {
 	const [lang, setLang] = useState<Language>(() =>
 		localStorage.getItem("quiz-language") === "ja" ? "ja" : "en",
@@ -34,6 +37,9 @@ function App() {
 		localStorage.setItem("quiz-language", lang);
 	}, [lang]);
 	useEffect(() => {
+		if (presenter) {
+			return
+		};
 		api<{ authenticated: boolean }>("/host/session")
 			.then((r) => setIsHost(r.authenticated))
 			.catch(() => {});
@@ -56,6 +62,9 @@ function App() {
 	const home = () => {
 		if (page === "live") return;
 		setPage("home");
+	};
+	if (presenter) {
+		return <Presentation identity={presenter} t={t} lang={lang} setLang={setLang} />
 	};
 	return (
 		<div className="app-shell">

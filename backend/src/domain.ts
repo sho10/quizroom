@@ -32,6 +32,7 @@ export interface Room {
 	code: string;
 	quiz: QuizInput;
 	phase: Phase;
+	showLeaderboard?: boolean;
 	index: number;
 	version: number;
 	openedAt: number | null;
@@ -59,6 +60,7 @@ export function newRoom(code: string, quiz: QuizInput, now = Date.now()): Room {
 		phase: "lobby",
 		index: -1,
 		version: 0,
+		showLeaderboard: false,
 		openedAt: null,
 		deadline: null,
 		createdAt: now,
@@ -107,7 +109,10 @@ export function hostAction(room: Room, action: HostAction, expectedVersion: numb
 		room.phase = "closed";
 	} else if (action === "reveal" && room.phase === "closed") {
 		room.phase = "reveal";
+	} else if (action === "toggleLeaderboard" && room.phase === "reveal") {
+		room.showLeaderboard = !room.showLeaderboard;
 	} else if (action === "next" && room.phase === "reveal") {
+		room.showLeaderboard = false;
 		if (room.index + 1 === room.quiz.questions.length) {
 			room.phase = "finished";
 			room.deadline = null;
@@ -195,6 +200,7 @@ export function view(room: Room, playerId?: string, now = Date.now()): RoomView 
 		branding: room.quiz.branding,
 		phase: room.phase,
 		version: room.version,
+		showLeaderboard: room.showLeaderboard ?? false,
 		serverNow: now,
 		index: room.index,
 		questionCount: room.quiz.questions.length,

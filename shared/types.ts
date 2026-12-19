@@ -22,7 +22,7 @@ export interface Quiz extends QuizInput {
 	updatedAt: string;
 }
 export type Phase = "lobby" | "question" | "closed" | "reveal" | "finished";
-export type HostAction = "start" | "close" | "reveal" | "next";
+export type HostAction = "start" | "close" | "reveal" | "next" | "toggleLeaderboard";
 export interface PlayerScore {
 	id: string;
 	name: string;
@@ -34,6 +34,7 @@ export interface RoomView {
 	branding: QuizInput["branding"];
 	phase: Phase;
 	version: number;
+	showLeaderboard: boolean;
 	serverNow: number;
 	index: number;
 	questionCount: number;

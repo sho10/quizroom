@@ -13,19 +13,7 @@ import {
 	type T,
 } from "./ui";
 export type Identity = { code: string; role: "host" } | (GuestIdentity & { role: "guest" });
-export function Live({
-	identity,
-	t,
-	lang,
-	onLeave,
-	onResults,
-}: {
-	identity: Identity;
-	t: T;
-	lang: Language;
-	onLeave: () => void;
-	onResults: () => void;
-}) {
+export function useRoom(identity: Identity | { code: string; role: "presenter" }) {
 	const [room, setRoom] = useState<RoomView | null>(null),
 		[connected, setConnected] = useState(false),
 		[error, setError] = useState(""),
@@ -33,12 +21,12 @@ export function Live({
 	const [seconds, setSeconds] = useState(0);
 	const socketRef = useRef<Socket | null>(null);
 	const clock = useRef({ server: 0, received: 0 });
-	const isHost = identity.role === "host";
+
 	useEffect(() => {
 		const socket = io({
 			auth:
-				identity.role === "host"
-					? { code: identity.code, role: "host" }
+				identity.role !== "guest"
+					? { code: identity.code, role: identity.role }
 					: { code: identity.code, role: "guest", token: identity.token },
 			reconnection: true,
 		});
@@ -90,6 +78,24 @@ export function Live({
 		const timer = setInterval(update, 200);
 		return () => clearInterval(timer);
 	}, [room]);
+	return { room, connected, error, busy, seconds, socketRef, setBusy, setError };
+}
+export function Live({
+	identity,
+	t,
+	lang,
+	onLeave,
+	onResults,
+}: {
+	identity: Identity;
+	t: T;
+	lang: Language;
+	onLeave: () => void;
+	onResults: () => void;
+}) {
+	const { room, connected, error, busy, seconds, socketRef, setBusy, setError } =
+		useRoom(identity);
+	const isHost = identity.role === "host";
 	function send(event: string, data: unknown) {
 		const socket = socketRef.current;
 		if (!socket?.connected) return;
@@ -154,6 +160,17 @@ export function Live({
 					{room.branding.name && <p>{room.branding.name}</p>}
 				</div>
 				<div className="live-meta">
+					{isHost && (
+						<a
+							className="button secondary"
+							style={{ textDecoration: "none" }}
+							href={"/present/" + room.code}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{t("Open Presentation", "プレゼン画面を開く")}
+						</a>
+					)}
 					{room.branding.logo && (
 						<img className="logo-preview" src={room.branding.logo} alt="" />
 					)}
@@ -369,6 +386,17 @@ export function Live({
 										onClick={() => action("reveal")}
 									>
 										{t("Reveal answer →", "正解発表 →")}
+									</Button>
+								)}
+								{reveal && (
+									<Button
+										secondary
+										disabled={!connected || busy}
+										onClick={() => action("toggleLeaderboard")}
+									>
+										{room.showLeaderboard
+											? t("Show Answer", "正解を表示")
+											: t("Show Leaderboard", "ランキングを表示")}
 									</Button>
 								)}
 								{reveal && (

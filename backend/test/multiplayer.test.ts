@@ -91,12 +91,19 @@ test(
 		const h = connect({ code, role: "host" }, true),
 			p1 = connect({ code, role: "guest", token: a.token }),
 			p2 = connect({ code, role: "guest", token: b.token });
-		const [lobby] = await Promise.all([
+		const screen = connect({ code, role: "presenter" }, true);
+		const [lobby, screenLobby] = await Promise.all([
 			state(h, (v) => v.phase === "lobby"),
+			state(screen, (v) => v.phase === "lobby"),
 			state(p1, (v) => v.phase === "lobby"),
 			state(p2, (v) => v.phase === "lobby"),
 		]);
 		assert.equal(lobby.players.length, 2);
+		assert.equal(screenLobby.players.length, 2);
+		assert.equal(
+			(await emit(screen, "host:action", { action: "start", version: lobby.version })).ok,
+			false,
+		);
 		assert.equal(
 			(await emit(p1, "host:action", { action: "start", version: lobby.version })).ok,
 			false,
@@ -109,6 +116,11 @@ test(
 		);
 		const [first] = await Promise.all([active1, hostActive]);
 		assert.equal(first.correctIndex, undefined);
+		assert.equal(
+			(await emit(screen, "answer", { questionId: first.question!.id, option: 1 })).ok,
+			false,
+		);
+		const projected = state(screen, (v) => v.phase === "question" && v.answeredCount === 2);
 		const answered = state(h, (v) => v.answeredCount === 2);
 		const commands = await Promise.all([
 			emit(p1, "answer", { questionId: first.question!.id, option: 1 }),
@@ -127,11 +139,33 @@ test(
 		p1.disconnect();
 		const reconnected = connect({ code, role: "guest", token: a.token });
 		assert.equal((await state(reconnected, (v) => v.answeredCount === 2)).me?.selected, 1);
+		const projectedClosed = state(screen, (v) => v.phase === "closed");
 		const closed = state(h, (v) => v.phase === "closed");
 		assert.ok(
 			(await emit(h, "host:action", { action: "close", version: hostState.version })).ok,
 		);
 		hostState = await closed;
+		for (const snapshot of [await projected, await projectedClosed]) {
+			assert.equal(snapshot.me, undefined);
+			assert.equal(snapshot.correctIndex, undefined);
+			assert.ok(snapshot.question);
+			assert.ok(!("correctIndex" in snapshot.question));
+			assert.equal(snapshot.distribution, undefined);
+			assert.deepEqual(
+				snapshot.players.map((p) => p.score),
+				[0, 0],
+			);
+		}
+		assert.equal(
+			(
+				await emit(h, "host:action", {
+					action: "toggleLeaderboard",
+					version: hostState.version,
+				})
+			).ok,
+			false,
+		);
+		const projectedReveal = state(screen, (v) => v.phase === "reveal");
 		const reveal = state(reconnected, (v) => v.phase === "reveal"),
 			hostReveal = state(h, (v) => v.phase === "reveal");
 		assert.ok(
@@ -139,11 +173,31 @@ test(
 		);
 		assert.equal((await reveal).correctIndex, 1);
 		hostState = await hostReveal;
+		const result = await projectedReveal;
+		assert.equal(result.correctIndex, 1);
+		assert.deepEqual(result.distribution, [1, 1]);
+		assert.ok(result.players[0].score >= 1000);
+		const board = state(screen, (v) => v.showLeaderboard);
+		assert.ok(
+			(
+				await emit(h, "host:action", {
+					action: "toggleLeaderboard",
+					version: hostState.version,
+				})
+			).ok,
+		);
+		assert.equal((await board).phase, "reveal");
+		screen.disconnect();
+		const restored = connect({ code, role: "presenter" });
+		hostState = await state(restored, (v) => v.showLeaderboard);
+		assert.deepEqual(hostState.players, result.players);
+		const reset = state(restored, (v) => v.index === 1);
 		const next = state(h, (v) => v.index === 1 && v.phase === "question");
 		assert.ok(
 			(await emit(h, "host:action", { action: "next", version: hostState.version })).ok,
 		);
 		hostState = await next;
+		assert.equal((await reset).showLeaderboard, false);
 		const close2 = state(h, (v) => v.index === 1 && v.phase === "closed");
 		assert.ok(
 			(await emit(h, "host:action", { action: "close", version: hostState.version })).ok,
@@ -154,11 +208,12 @@ test(
 			(await emit(h, "host:action", { action: "reveal", version: hostState.version })).ok,
 		);
 		hostState = await reveal2;
+		const projectedFinal = state(restored, (v) => v.phase === "finished");
 		const final = state(h, (v) => v.phase === "finished");
 		assert.ok(
 			(await emit(h, "host:action", { action: "next", version: hostState.version })).ok,
 		);
-		await final;
+		assert.deepEqual((await projectedFinal).players, (await final).players);
 		assert.equal((await http("/rooms/" + code + "/analytics")).status, 401);
 		const stats = await (
 			await http("/rooms/" + code + "/analytics", "GET", undefined, true)

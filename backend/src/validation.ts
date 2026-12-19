@@ -55,4 +55,4 @@ export const guestSchema = z.object({ name: z.string().trim().min(1).max(30) }).
 export const answerSchema = z
 	.object({ questionId: z.string().uuid(), option: z.number().int().min(0).max(5) })
 	.strict();
-export const actionSchema = z.enum(["start", "close", "reveal", "next"]);
+export const actionSchema = z.enum(["start", "close", "reveal", "next", "toggleLeaderboard"]);

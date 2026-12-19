@@ -42,6 +42,12 @@ test(
 			assert.deepEqual(await restarted.due(6000), [room.code]);
 			await restarted.mutate(room.code, (r) => expire(r, 6000));
 			assert.equal((await restarted.getRoom(room.code)).phase, "closed");
+			for (const action of ["reveal", "toggleLeaderboard"] as const) {
+				await restarted.mutate(room.code, (r) => hostAction(r, action, r.version, 7000));
+			}
+			const recovered = await new PostgresStore(pool).getRoom(room.code);
+			assert.equal(recovered.phase, "reveal");
+			assert.equal(recovered.showLeaderboard, true);
 		} finally {
 			await pool.end();
 			await admin.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");

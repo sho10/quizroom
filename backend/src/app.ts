@@ -29,7 +29,7 @@ interface Config {
 	frontendDir?: string;
 	checkHealth: () => Promise<void>;
 }
-type SocketIdentity = { code: string; role: "host" | "guest"; playerId?: string };
+type SocketIdentity = { code: string; role: "host" | "guest" | "presenter"; playerId?: string };
 const uuid = z.string().uuid();
 const commandSchema = z
 	.object({ action: actionSchema, version: z.number().int().nonnegative() })
@@ -184,7 +184,7 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 			const { code, role, token } = z
 				.object({
 					code: codeSchema,
-					role: z.enum(["host", "guest"]),
+					role: z.enum(["host", "guest", "presenter"]),
 					token: z.string().max(64).optional(),
 				})
 				.parse(socket.handshake.auth);
@@ -193,7 +193,7 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 			if (role === "host") {
 				if (!verifyHost(socket.handshake.headers.cookie, config.cookieSecret))
 					throw new DomainError("Host login required.", 401);
-			} else identity.playerId = findPlayer(room, token ?? "").id;
+			} else if (role === "guest") identity.playerId = findPlayer(room, token ?? "").id;
 			socket.data.identity = identity;
 			next();
 		} catch (error) {
