@@ -14,7 +14,7 @@ import {
 } from "../src/domain.js";
 import { quizSchema } from "../src/validation.js";
 import { issueHostCookie, verifyHost, COOKIE } from "../src/auth.js";
-import { quiz, multi } from "./fixture.js";
+import { quiz, multi, free } from "./fixture.js";
 const start = () => {
 	const room = newRoom("ABCD23", quiz, 1000);
 	const alice = addPlayer(room, "Alice"),
@@ -158,4 +158,80 @@ test("Multiple Selection scores exact sets once with a speed bonus", () => {
 	assert.equal(analytics(room).accuracy, 0.25);
 	assert.deepEqual(analytics(room).questions[0].distribution, [4, 2, 2]);
 	assert.match(resultsCsv(room), /"Alice","1400","1","1"/);
+});
+
+test("Free Text requires valid aliases and excludes option keys", () => {
+	const parse = (patch: object) =>
+		quizSchema.safeParse({ ...quiz, questions: [{ ...free, ...patch }] }).success;
+	assert.ok(parse({ acceptedAnswers: ["カフェ"] }));
+	assert.ok(parse({ acceptedAnswers: ["a".repeat(200)] }));
+	for (const acceptedAnswers of [
+		undefined,
+		[],
+		["　"],
+		["ok", ""],
+		["x".repeat(201)],
+		Array(11).fill("a"),
+		[1],
+	])
+		assert.equal(parse({ acceptedAnswers }), false);
+	for (const patch of [
+		{ correctIndex: 0 },
+		{ correctIndices: [0, 1] },
+		{ options: multi.options },
+		{ type: "multipleChoice", options: multi.options, correctIndex: 1 },
+	])
+		assert.equal(parse(patch), false);
+});
+test("Free Text uses exact NFC matches, preserves raw input and enforces submission rules", () => {
+	const room = newRoom(
+		"ABCD23",
+		{ ...quiz, questions: [{ ...free, acceptedAnswers: [" Café ", "カフェ", "New York"] }] },
+		1000,
+	);
+	const inputs = [
+		"Café",
+		"  CAFE\u0301　",
+		"カフェ",
+		"Cafe",
+		"Café!",
+		"New  York",
+		"  =1+2",
+		"York",
+	];
+	const players = inputs.map((_, i) => addPlayer(room, "Guest" + i));
+	hostAction(room, "start", room.version, 1000);
+	const answer = (value: string | number | number[], at = 2000) =>
+		submitAnswer(room, players[0].id, free.id, value, at);
+	for (const value of [1, [0], "", "  ", "\u0000", "x".repeat(201)])
+		assert.throws(() => answer(value));
+	assert.throws(() => answer("Café", 6000));
+	assert.throws(() => submitAnswer(room, "unknown", free.id, "Café", 2000));
+	inputs.forEach((input, i) => submitAnswer(room, players[i].id, free.id, input, 2000));
+	assert.equal(answer("Café"), false);
+	assert.throws(() => answer("カフェ"));
+	assert.deepEqual(
+		room.answers.map((a) => a.points),
+		[1400, 1400, 1400, 0, 0, 0, 0, 0],
+	);
+	assert.equal(view(room, players[1].id).me?.selected, inputs[1]);
+	assert.doesNotMatch(JSON.stringify(view(room)), /acceptedAnswers|Café|カフェ|=1/);
+	hostAction(room, "close", room.version, 3000);
+	assert.equal(view(room).textReveal, undefined);
+	hostAction(room, "reveal", room.version, 3100);
+	assert.equal(view(room).textReveal?.incorrect, 5);
+	hostAction(room, "next", room.version, 3200);
+	const stats = analytics(room);
+	assert.equal(stats.averageResponseMs, 1000);
+	assert.equal(stats.accuracy, 3 / 8);
+	assert.deepEqual(
+		stats.questions[0].responses?.map((r) => r.text),
+		inputs,
+	);
+	assert.ok(resultsCsv(room).includes('"\'  =1+2"'));
+	assert.ok(resultsCsv(room).includes(inputs[1]));
+	const single = start();
+	assert.throws(() =>
+		submitAnswer(single.room, single.alice.id, quiz.questions[0].id, "1", 2000),
+	);
 });

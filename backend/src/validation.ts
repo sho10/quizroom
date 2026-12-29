@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { questionTypes, trueFalseOptions } from "../../shared/types.js";
+import {
+	validAnswerText,
+	maxAcceptedAnswers,
+	questionTypes,
+	trueFalseOptions,
+} from "../../shared/types.js";
+const written = z.string().refine(validAnswerText, "Invalid written answer");
 const index = z.number().int().min(0).max(5);
 const indices = z
 	.array(index)
@@ -33,7 +39,8 @@ export const quizSchema = z
 						id: z.string().uuid(),
 						type: z.enum(questionTypes).default("multipleChoice"),
 						text: text(500),
-						options: z.array(text(200)).min(2).max(6),
+						options: z.array(text(200)).max(6).default([]),
+						acceptedAnswers: z.array(written).min(1).max(maxAcceptedAnswers).optional(),
 						correctIndex: index.optional(),
 						correctIndices: indices.optional(),
 						seconds: z.number().int().min(5).max(180),
@@ -41,18 +48,24 @@ export const quizSchema = z
 						speedBonus: z.number().int().min(0).max(10000),
 					})
 					.strict()
-					.refine(
-						(q) =>
-							q.type === "multipleSelection"
-								? q.correctIndex === undefined &&
+					.refine((q) => {
+						if (q.type === "freeText")
+							return (
+								!!q.acceptedAnswers &&
+								!q.options.length &&
+								q.correctIndex === undefined &&
+								q.correctIndices === undefined
+							);
+						if (q.acceptedAnswers || q.options.length < 2) return false;
+						return q.type === "multipleSelection"
+							? q.correctIndex === undefined &&
 									!!q.correctIndices &&
 									q.correctIndices.length >= 2 &&
 									q.correctIndices.every((i) => i < q.options.length)
-								: q.correctIndices === undefined &&
+							: q.correctIndices === undefined &&
 									q.correctIndex !== undefined &&
-									q.correctIndex < q.options.length,
-						"Select valid correct answers (at least two for Multiple Selection)",
-					)
+									q.correctIndex < q.options.length;
+					}, "Select valid correct answers (at least two for Multiple Selection)")
 					.refine(
 						(q) =>
 							q.type !== "trueFalse" ||
@@ -85,6 +98,6 @@ export const codeSchema = z
 	.regex(/^[A-HJ-NP-Z2-9]{6}$/);
 export const guestSchema = z.object({ name: z.string().trim().min(1).max(30) }).strict();
 export const answerSchema = z
-	.object({ questionId: z.string().uuid(), option: z.union([index, indices.min(1)]) })
+	.object({ questionId: z.string().uuid(), option: z.union([index, indices.min(1), written]) })
 	.strict();
 export const actionSchema = z.enum(["start", "close", "reveal", "next", "toggleLeaderboard"]);

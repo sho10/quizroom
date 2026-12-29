@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, randomInt, timingSafeEqual } from "node:crypto";
+import { validAnswerText, type Submission } from "../../shared/types.js";
 import type {
 	Analytics,
 	HostAction,
@@ -24,7 +25,7 @@ export interface Player {
 export interface Answer {
 	playerId: string;
 	questionId: string;
-	option: number | number[];
+	option: Submission;
 	responseMs: number;
 	points: number;
 }
@@ -120,6 +121,9 @@ export function hostAction(room: Room, action: HostAction, expectedVersion: numb
 	} else throw new DomainError("Action is not available in this phase.", 409);
 	room.version++;
 }
+function normalizeAnswer(text: string) {
+	return text.trim().normalize("NFC").toLowerCase().normalize("NFC");
+}
 function matches(a: Answer["option"], b: Answer["option"] | undefined) {
 	if (!Array.isArray(a)) return a === b;
 	return Array.isArray(b) && a.length === b.length && a.every((i) => b.includes(i));
@@ -127,6 +131,7 @@ function matches(a: Answer["option"], b: Answer["option"] | undefined) {
 function distribution(question: QuizInput["questions"][number], answers: Answer[]) {
 	const counts = question.options.map(() => 0);
 	for (const { option } of answers) {
+		if (typeof option === "string") continue;
 		for (const i of Array.isArray(option) ? option : [option]) counts[i]++;
 	}
 	return counts;
@@ -135,7 +140,7 @@ export function submitAnswer(
 	room: Room,
 	playerId: string,
 	questionId: string,
-	option: number | number[],
+	option: Submission,
 	now: number,
 ) {
 	if (!room.players.some((p) => p.id === playerId))
@@ -163,17 +168,27 @@ export function submitAnswer(
 		now >= room.deadline
 	)
 		throw new DomainError("This question is no longer accepting answers.", 409);
-	const selected = Array.isArray(option) ? option : [option];
-	if (
-		(question.type === "multipleSelection") !== Array.isArray(option) ||
-		selected.some((i) => !Number.isInteger(i) || i < 0 || i >= question.options.length)
-	)
-		throw new DomainError("Invalid answer option.");
+	let correct: boolean;
+	if (question.type === "freeText") {
+		if (typeof option !== "string" || !validAnswerText(option))
+			throw new DomainError("Invalid written answer.");
+		const normalized = normalizeAnswer(option);
+		correct =
+			question.acceptedAnswers?.some((value) => normalizeAnswer(value) === normalized) ??
+			false;
+	} else {
+		if (typeof option === "string") throw new DomainError("Invalid answer option.");
+		const selected = Array.isArray(option) ? option : [option];
+		if (
+			(question.type === "multipleSelection") !== Array.isArray(option) ||
+			selected.some((i) => !Number.isInteger(i) || i < 0 || i >= question.options.length)
+		)
+			throw new DomainError("Invalid answer option.");
+		correct = matches(option, question.correctIndices ?? question.correctIndex);
+	}
 	const responseMs = Math.max(0, now - room.openedAt);
 	const remaining = Math.max(0, 1 - responseMs / (question.seconds * 1000));
-	const points = matches(option, question.correctIndices ?? question.correctIndex)
-		? question.points + Math.floor(question.speedBonus * remaining)
-		: 0;
+	const points = correct ? question.points + Math.floor(question.speedBonus * remaining) : 0;
 	room.answers.push({ playerId, questionId, option, responseMs, points });
 	room.version++;
 	return true;
@@ -230,7 +245,18 @@ export function view(room: Room, playerId?: string, now = Date.now()): RoomView 
 		question,
 		correctIndices: reveal && question ? current.correctIndices : undefined,
 		correctIndex: reveal && question ? current.correctIndex : undefined,
-		distribution: reveal && question ? distribution(current, answers) : undefined,
+		textReveal:
+			reveal && question && current.type === "freeText"
+				? {
+						acceptedAnswers: current.acceptedAnswers ?? [],
+						correct: answers.filter((a) => a.points > 0).length,
+						incorrect: answers.filter((a) => a.points === 0).length,
+					}
+				: undefined,
+		distribution:
+			reveal && question && current.type !== "freeText"
+				? distribution(current, answers)
+				: undefined,
 		me: me
 			? {
 					id: me.id,
@@ -267,6 +293,21 @@ export function analytics(room: Room): Analytics {
 			correct: answers.filter((a) => a.points > 0).length,
 			averageResponseMs: mean(answers),
 			distribution: distribution(q, answers),
+			responses:
+				q.type === "freeText"
+					? answers.flatMap((a) =>
+							typeof a.option === "string"
+								? [
+										{
+											playerId: a.playerId,
+											text: a.option,
+											correct: a.points > 0,
+											responseMs: a.responseMs,
+										},
+									]
+								: [],
+						)
+					: undefined,
 		};
 	});
 	return {
@@ -289,13 +330,33 @@ export function csvCell(value: string | number): string {
 }
 export function resultsCsv(room: Room): string {
 	const stats = analytics(room);
+	const written = room.quiz.questions.flatMap((q, i) =>
+		q.type === "freeText" ? [{ id: q.id, column: `question_${i + 1}_text` }] : [],
+	);
 	const rows: (string | number)[][] = [
-		["participant", "score", "answered", "correct", "average_response_ms"],
+		[
+			"participant",
+			"score",
+			"answered",
+			"correct",
+			"average_response_ms",
+			...written.map((q) => q.column),
+		],
 	];
 	for (const p of stats.leaderboard) {
 		const answers = room.answers.filter((a) => a.playerId === p.id);
 		const correct = answers.filter((a) => a.points > 0).length;
-		rows.push([p.name, p.score, answers.length, correct, mean(answers) ?? ""]);
+		rows.push([
+			p.name,
+			p.score,
+			answers.length,
+			correct,
+			mean(answers) ?? "",
+			...written.map((q) => {
+				const value = answers.find((a) => a.questionId === q.id)?.option;
+				return typeof value === "string" ? value : "";
+			}),
+		]);
 	}
 	return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

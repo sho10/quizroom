@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { PostgresStore } from "../src/store.js";
 import { addPlayer, hostAction, submitAnswer, expire } from "../src/domain.js";
-import { quiz, multi } from "./fixture.js";
+import { quiz, multi, free } from "./fixture.js";
 
 test(
 	"PostgreSQL serializes concurrent writes and preserves sessions across store instances",
@@ -24,11 +24,12 @@ test(
 			process.env.SCHEMA_PATH ??= "../db/schema.sql";
 			const store = new PostgresStore(pool);
 			await store.init();
-			const created = await store.saveQuiz({ ...quiz, questions: [multi] });
+			const created = await store.saveQuiz({ ...quiz, questions: [multi, free] });
 			const edited = { ...multi, correctIndices: [1, 2] };
-			await store.saveQuiz({ ...quiz, questions: [edited] }, created.id);
+			const written = { ...free, acceptedAnswers: ["カフェ", "Cafe"] };
+			await store.saveQuiz({ ...quiz, questions: [edited, written] }, created.id);
 			const saved = await new PostgresStore(pool).getQuiz(created.id);
-			assert.deepEqual(saved.questions, [edited]);
+			assert.deepEqual(saved.questions, [edited, written]);
 			const session = await store.createRoom(saved);
 			const guest = await store.mutate(session.code, (r) => addPlayer(r, "Carol"));
 			await store.mutate(session.code, (r) => hostAction(r, "start", r.version, 1000));
@@ -39,6 +40,15 @@ test(
 			assert.deepEqual(persisted.answers[0].option, [2, 1]);
 			assert.equal(persisted.answers[0].points, 1400);
 			await store.mutate(session.code, (r) => expire(r, 6000));
+			for (const action of ["reveal", "next"] as const)
+				await store.mutate(session.code, (r) => hostAction(r, action, r.version, 7000));
+			await store.mutate(session.code, (r) =>
+				submitAnswer(r, guest.result.id, free.id, " カフェ ", 8000),
+			);
+			const restored = await new PostgresStore(pool).getRoom(session.code);
+			assert.equal(restored.answers[1].option, " カフェ ");
+			assert.equal(restored.answers[1].points, 1400);
+			await store.mutate(session.code, (r) => expire(r, 12000));
 			const room = await store.createRoom(quiz);
 			const [a, b] = await Promise.all([
 				store.mutate(room.code, (r) => addPlayer(r, "Alice")),

@@ -90,6 +90,28 @@ export function Results({
 											? "—"
 											: (q.averageResponseMs / 1000).toFixed(1) + " s"}
 									</p>
+									{q.responses && q.responses.length > 0 && (
+										<details>
+											<summary>{t("Written answers", "記述回答")}</summary>
+											{q.responses.map((r) => (
+												<p className="written-response" key={r.playerId}>
+													<strong>
+														{
+															data.leaderboard.find(
+																(p) => p.id === r.playerId,
+															)?.name
+														}
+													</strong>{" "}
+													·{" "}
+													{r.correct
+														? t("Correct", "正解")
+														: t("Incorrect", "不正解")}{" "}
+													· {(r.responseMs / 1000).toFixed(1)} s<br />
+													{r.text}
+												</p>
+											))}
+										</details>
+									)}
 								</div>
 							))}
 						</section>

@@ -20,6 +20,24 @@ export function accentText(hex: string) {
 	const luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 	return luminance > 0.179 ? "#111827" : "#ffffff";
 }
+export function TextReveal({ room, t }: { room: RoomView; t: T }) {
+	const result = room.textReveal;
+	if (!result) return null;
+	return (
+		<div className="text-reveal">
+			<strong>{t("Accepted answers", "正解例")}</strong>
+			<ul>
+				{result.acceptedAnswers.map((answer, i) => (
+					<li key={i}>{answer}</li>
+				))}
+			</ul>
+			<p>
+				{t("Correct", "正解")} {result.correct} · {t("Incorrect", "不正解")}{" "}
+				{result.incorrect}
+			</p>
+		</div>
+	);
+}
 export function Button({
 	children,
 	onClick,

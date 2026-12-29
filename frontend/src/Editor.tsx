@@ -1,5 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
-import { trueFalseOptions, type Question, type QuizInput } from "../../shared/types.js";
+import {
+	maxAcceptedAnswers,
+	maxAnswerLength,
+	validAnswerText,
+	trueFalseOptions,
+	type Question,
+	type QuizInput,
+} from "../../shared/types.js";
 import { api } from "./api";
 import { blankQuestion } from "./demo";
 import { toggleOption, Button, ErrorBox, msg, letters, type T } from "./ui";
@@ -26,19 +33,32 @@ export function Editor({
 		[translations, setTranslations] = useState(
 			initial.questions.some((x) => !!x.text.ja) || !!initial.title.ja,
 		);
+	const written = useRef(new Map<string, string[]>());
 	const choices = useRef(new Map<string, Question>());
 	function changeType(i: number, q: Question, type: string) {
+		if (q.type === "freeText") written.current.set(q.id, q.acceptedAnswers ?? []);
+		else if (q.type !== "trueFalse") choices.current.set(q.id, q);
+		if (type === "freeText") {
+			updateQ(i, {
+				type,
+				options: [],
+				acceptedAnswers: written.current.get(q.id) ?? [""],
+				correctIndex: undefined,
+				correctIndices: undefined,
+			});
+			return;
+		}
 		if (type === "trueFalse") {
-			choices.current.set(q.id, q);
 			updateQ(i, {
 				type,
 				options: trueFalseOptions,
+				acceptedAnswers: undefined,
 				correctIndex: 0,
 				correctIndices: undefined,
 			});
 			return;
 		}
-		const source = q.type === "trueFalse" ? (choices.current.get(q.id) ?? q) : q;
+		const source = choices.current.get(q.id) ?? (q.type === "freeText" ? blankQuestion() : q);
 		const correct = source.correctIndices ?? [source.correctIndex ?? 0];
 		updateQ(
 			i,
@@ -46,12 +66,14 @@ export function Editor({
 				? {
 						type,
 						options: source.options,
+						acceptedAnswers: undefined,
 						correctIndex: undefined,
 						correctIndices: correct,
 					}
 				: {
 						type: "multipleChoice",
 						options: source.options,
+						acceptedAnswers: undefined,
 						correctIndex: correct[0] ?? 0,
 						correctIndices: undefined,
 					},
@@ -65,6 +87,21 @@ export function Editor({
 	}
 	async function save(e: FormEvent) {
 		e.preventDefault();
+		const empty = quiz.questions.findIndex(
+			(q) =>
+				q.type === "freeText" &&
+				(!q.acceptedAnswers?.length || !q.acceptedAnswers.every(validAnswerText)),
+		);
+		if (empty >= 0) {
+			setError(
+				t(
+					`Question ${empty + 1} needs an answer in each field. Remove unused fields.`,
+					`問題${empty + 1}の解答を入力し、空欄を削除してください。`,
+				),
+			);
+			return;
+		}
+
 		const invalid = quiz.questions.findIndex(
 			(q) => q.type === "multipleSelection" && (q.correctIndices?.length ?? 0) < 2,
 		);
@@ -293,6 +330,7 @@ export function Editor({
 							<option value="multipleSelection">
 								{t("Multiple Selection", "複数選択式")}
 							</option>
+							<option value="freeText">{t("Free Text", "自由記述")}</option>
 						</select>
 					</label>
 					<label>
@@ -320,122 +358,198 @@ export function Editor({
 							/>
 						</label>
 					)}
-					<p className="muted">
-						{q.type === "multipleSelection"
-							? t(
-									"Mark at least two correct answers.",
-									"正解を2つ以上選んでください。",
-								)
-							: t(
-									"Select the radio button beside the correct answer.",
-									"正解の選択肢のラジオボタンを選んでください。",
+					{q.type === "freeText" ? (
+						<div className="stack">
+							<p className="muted">
+								{t(
+									"Enter each accepted answer in English or Japanese in a separate field.",
+									"英語または日本語の正解を1つずつ入力してください。",
 								)}
-					</p>
-					{q.options.map((o, j) => (
-						<div
-							className={
-								"option-edit " +
-								((q.correctIndices?.includes(j) ?? q.correctIndex === j)
-									? "correct-edit"
-									: "")
-							}
-							key={j}
-						>
-							<input
-								aria-label={t("Correct answer", "正解") + " " + letters[j]}
-								type={q.type === "multipleSelection" ? "checkbox" : "radio"}
-								id={q.id + "-" + j}
-								name={"correct-" + q.id}
-								checked={q.correctIndices?.includes(j) ?? q.correctIndex === j}
-								onChange={() =>
-									updateQ(
-										i,
-										q.correctIndices
-											? { correctIndices: toggleOption(q.correctIndices, j) }
-											: { correctIndex: j },
-									)
-								}
-							/>
-							<span className="letter">{letters[j]}</span>
-							{q.type === "trueFalse" ? (
-								<label htmlFor={q.id + "-" + j}>{t(o.en, o.ja ?? o.en)}</label>
-							) : (
-								<>
-									<div className="option-fields">
+							</p>
+							{q.acceptedAnswers?.map((value, j) => (
+								<div className="option-edit" key={j}>
+									<label className="option-fields">
+										{t("Accepted answer", "正解")} {j + 1}
 										<input
-											aria-label={
-												t("Option", "選択肢") + " " + letters[j] + " (EN)"
-											}
 											required
-											maxLength={200}
-											value={o.en}
+											maxLength={maxAnswerLength}
+											value={value}
 											onChange={(e) =>
 												updateQ(i, {
-													options: q.options.map((v, k) =>
-														k === j ? { ...v, en: e.target.value } : v,
+													acceptedAnswers: q.acceptedAnswers?.map(
+														(v, k) => (j === k ? e.target.value : v),
 													),
 												})
 											}
 										/>
-										{translations && (
-											<input
-												aria-label={
-													t("Option", "選択肢") +
-													" " +
-													letters[j] +
-													" (JA)"
-												}
-												maxLength={200}
-												value={o.ja ?? ""}
-												onChange={(e) =>
-													updateQ(i, {
-														options: q.options.map((v, k) =>
-															k === j
-																? { ...v, ja: e.target.value }
-																: v,
-														),
-													})
-												}
-											/>
-										)}
-									</div>
+									</label>
 									<button
 										type="button"
 										className="text-button danger"
-										disabled={q.options.length <= 2}
+										disabled={q.acceptedAnswers?.length === 1}
 										onClick={() =>
 											updateQ(i, {
-												options: q.options.filter((_, k) => k !== j),
-												correctIndices: q.correctIndices
-													?.filter((k) => k !== j)
-													.map((k) => (k > j ? k - 1 : k)),
-												correctIndex:
-													q.correctIndex === undefined
-														? undefined
-														: q.correctIndex === j
-															? 0
-															: q.correctIndex > j
-																? q.correctIndex - 1
-																: q.correctIndex,
+												acceptedAnswers: q.acceptedAnswers?.filter(
+													(_, k) => k !== j,
+												),
 											})
 										}
 									>
 										{t("Remove", "削除")}
 									</button>
-								</>
-							)}
+								</div>
+							))}
+							<Button
+								secondary
+								disabled={q.acceptedAnswers?.length === maxAcceptedAnswers}
+								onClick={() =>
+									updateQ(i, {
+										acceptedAnswers: [...(q.acceptedAnswers ?? []), ""],
+									})
+								}
+							>
+								{t("+ Add accepted answer", "＋ 正解を追加")}
+							</Button>
 						</div>
-					))}
-					{q.type !== "trueFalse" && (
-						<Button
-							secondary
-							disabled={q.options.length === 6}
-							onClick={() =>
-								updateQ(i, { options: [...q.options, { en: "", ja: "" }] })
-							}
-						>
-							{t("+ Add answer option", "＋ 選択肢を追加")}
-						</Button>
+					) : (
+						<>
+							<p className="muted">
+								{q.type === "multipleSelection"
+									? t(
+											"Mark at least two correct answers.",
+											"正解を2つ以上選んでください。",
+										)
+									: t(
+											"Select the radio button beside the correct answer.",
+											"正解の選択肢のラジオボタンを選んでください。",
+										)}
+							</p>
+							{q.options.map((o, j) => (
+								<div
+									className={
+										"option-edit " +
+										((q.correctIndices?.includes(j) ?? q.correctIndex === j)
+											? "correct-edit"
+											: "")
+									}
+									key={j}
+								>
+									<input
+										aria-label={t("Correct answer", "正解") + " " + letters[j]}
+										type={q.type === "multipleSelection" ? "checkbox" : "radio"}
+										id={q.id + "-" + j}
+										name={"correct-" + q.id}
+										checked={
+											q.correctIndices?.includes(j) ?? q.correctIndex === j
+										}
+										onChange={() =>
+											updateQ(
+												i,
+												q.correctIndices
+													? {
+															correctIndices: toggleOption(
+																q.correctIndices,
+																j,
+															),
+														}
+													: { correctIndex: j },
+											)
+										}
+									/>
+									<span className="letter">{letters[j]}</span>
+									{q.type === "trueFalse" ? (
+										<label htmlFor={q.id + "-" + j}>
+											{t(o.en, o.ja ?? o.en)}
+										</label>
+									) : (
+										<>
+											<div className="option-fields">
+												<input
+													aria-label={
+														t("Option", "選択肢") +
+														" " +
+														letters[j] +
+														" (EN)"
+													}
+													required
+													maxLength={200}
+													value={o.en}
+													onChange={(e) =>
+														updateQ(i, {
+															options: q.options.map((v, k) =>
+																k === j
+																	? { ...v, en: e.target.value }
+																	: v,
+															),
+														})
+													}
+												/>
+												{translations && (
+													<input
+														aria-label={
+															t("Option", "選択肢") +
+															" " +
+															letters[j] +
+															" (JA)"
+														}
+														maxLength={200}
+														value={o.ja ?? ""}
+														onChange={(e) =>
+															updateQ(i, {
+																options: q.options.map((v, k) =>
+																	k === j
+																		? {
+																				...v,
+																				ja: e.target.value,
+																			}
+																		: v,
+																),
+															})
+														}
+													/>
+												)}
+											</div>
+											<button
+												type="button"
+												className="text-button danger"
+												disabled={q.options.length <= 2}
+												onClick={() =>
+													updateQ(i, {
+														options: q.options.filter(
+															(_, k) => k !== j,
+														),
+														correctIndices: q.correctIndices
+															?.filter((k) => k !== j)
+															.map((k) => (k > j ? k - 1 : k)),
+														correctIndex:
+															q.correctIndex === undefined
+																? undefined
+																: q.correctIndex === j
+																	? 0
+																	: q.correctIndex > j
+																		? q.correctIndex - 1
+																		: q.correctIndex,
+													})
+												}
+											>
+												{t("Remove", "削除")}
+											</button>
+										</>
+									)}
+								</div>
+							))}
+							{q.type !== "trueFalse" && (
+								<Button
+									secondary
+									disabled={q.options.length === 6}
+									onClick={() =>
+										updateQ(i, { options: [...q.options, { en: "", ja: "" }] })
+									}
+								>
+									{t("+ Add answer option", "＋ 選択肢を追加")}
+								</Button>
+							)}
+						</>
 					)}
 					<div className="form-grid three">
 						{(

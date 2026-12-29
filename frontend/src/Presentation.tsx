@@ -1,7 +1,16 @@
 import { useState, useEffect, type CSSProperties } from "react";
 import type { Language } from "../../shared/types.js";
 import { useRoom } from "./Live";
-import { selectionPercent, accentText, format, letters, localized, phaseLabel, type T } from "./ui";
+import {
+	TextReveal,
+	selectionPercent,
+	accentText,
+	format,
+	letters,
+	localized,
+	phaseLabel,
+	type T,
+} from "./ui";
 import "./presentation.css";
 
 export function Presentation({
@@ -141,26 +150,35 @@ export function Presentation({
 										)}
 									</strong>
 								)}
-								<div className="projection-options">
-									{q.options.map((option, i) => {
-										const count = room.distribution?.[i];
-										const correct =
-											room.correctIndices?.includes(i) ??
-											room.correctIndex === i;
-										return (
-											<div key={i} className={correct ? "right" : ""}>
-												<b>{letters[i]}</b>
-												<strong>{localized(option, lang)}</strong>
-												{count !== undefined && (
-													<span>
-														{correct && t("✓ Correct · ", "✓ 正解 · ")}
-														{count} ({selectionPercent(room, i)}%)
-													</span>
-												)}
-											</div>
-										);
-									})}
-								</div>
+								{q.type === "freeText" ? (
+									room.textReveal ? (
+										<TextReveal room={room} t={t} />
+									) : (
+										<strong>{t("Free Text", "自由記述")}</strong>
+									)
+								) : (
+									<div className="projection-options">
+										{q.options.map((option, i) => {
+											const count = room.distribution?.[i];
+											const correct =
+												room.correctIndices?.includes(i) ??
+												room.correctIndex === i;
+											return (
+												<div key={i} className={correct ? "right" : ""}>
+													<b>{letters[i]}</b>
+													<strong>{localized(option, lang)}</strong>
+													{count !== undefined && (
+														<span>
+															{correct &&
+																t("✓ Correct · ", "✓ 正解 · ")}
+															{count} ({selectionPercent(room, i)}%)
+														</span>
+													)}
+												</div>
+											);
+										})}
+									</div>
+								)}
 							</>
 						)
 					)}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { io, type Socket } from "socket.io-client";
+import { validAnswerText, maxAnswerLength } from "../../shared/types.js";
 import type { GuestIdentity, Language, RoomView, HostAction, Ack } from "../../shared/types.js";
 import {
 	Button,
@@ -9,6 +10,7 @@ import {
 	format,
 	letters,
 	accentText,
+	TextReveal,
 	toggleOption,
 	selectionPercent,
 	phaseLabel,
@@ -98,7 +100,11 @@ export function Live({
 	const { room, connected, error, busy, seconds, socketRef, setBusy, setError } =
 		useRoom(identity);
 	const isHost = identity.role === "host";
-	const [draft, setDraft] = useState<{ key: string; values: number[]; locked?: boolean }>();
+	const [draft, setDraft] = useState<{
+		key: string;
+		values: number[] | string;
+		locked?: boolean;
+	}>();
 	function send(event: string, data: unknown, onSuccess?: () => void) {
 		const socket = socketRef.current;
 		if (!socket?.connected) return;
@@ -156,7 +162,10 @@ export function Live({
 		room.phase !== "question" ||
 		submitted !== undefined ||
 		seconds === 0;
-	const picks = current?.values ?? [];
+	const free = q?.type === "freeText";
+	const picks = Array.isArray(current?.values) ? current.values : [];
+	const input = typeof current?.values === "string" ? current.values : "";
+
 	const selection = submitted ?? (room.phase === "question" && seconds > 0 ? picks : []);
 
 	return (
@@ -349,7 +358,34 @@ export function Live({
 								)}
 							</p>
 						)}
-						{q && (
+						{free && (
+							<>
+								{!isHost &&
+									(typeof submitted === "string" ? (
+										<p className="written-response">
+											{t("Your answer", "あなたの回答")} · {submitted}
+										</p>
+									) : (
+										room.phase === "question" && (
+											<label>
+												{t("Your answer", "あなたの回答")}
+												<input
+													key={key}
+													autoComplete="off"
+													maxLength={maxAnswerLength}
+													disabled={disabled}
+													value={input}
+													onChange={(e) =>
+														setDraft({ key, values: e.target.value })
+													}
+												/>
+											</label>
+										)
+									))}
+								<TextReveal room={room} t={t} />
+							</>
+						)}
+						{q && !free && (
 							<div className="answer-grid">
 								{q.options.map((o, i) => {
 									const mine = Array.isArray(selection)
@@ -470,13 +506,16 @@ export function Live({
 										"Time is up. Wait for the reveal.",
 										"回答時間終了。正解発表までお待ちください。",
 									)
-								) : multi && q ? (
+								) : (multi || free) && q ? (
 									<Button
-										disabled={disabled || !picks.length}
+										disabled={
+											disabled ||
+											(free ? !validAnswerText(input) : !picks.length)
+										}
 										onClick={() =>
 											send(
 												"answer",
-												{ questionId: q.id, option: picks },
+												{ questionId: q.id, option: free ? input : picks },
 												() =>
 													setDraft((prev) =>
 														prev?.key === key

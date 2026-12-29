@@ -38,8 +38,8 @@ function App() {
 	}, [lang]);
 	useEffect(() => {
 		if (presenter) {
-			return
-		};
+			return;
+		}
 		api<{ authenticated: boolean }>("/host/session")
 			.then((r) => setIsHost(r.authenticated))
 			.catch(() => {});
@@ -64,8 +64,8 @@ function App() {
 		setPage("home");
 	};
 	if (presenter) {
-		return <Presentation identity={presenter} t={t} lang={lang} setLang={setLang} />
-	};
+		return <Presentation identity={presenter} t={t} lang={lang} setLang={setLang} />;
+	}
 	return (
 		<div className="app-shell">
 			<header className="topbar">

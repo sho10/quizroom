@@ -34,3 +34,14 @@ export const multi: QuizInput["questions"][number] = {
 	points: 1000,
 	speedBonus: 500,
 };
+
+export const free: QuizInput["questions"][number] = {
+	id: "550e8400-e29b-41d4-a716-446655440003",
+	type: "freeText",
+	text: { en: "Coffee shop in one word", ja: "喫茶店をカタカナで" },
+	options: [],
+	acceptedAnswers: ["Café", "カフェ"],
+	seconds: 5,
+	points: 1000,
+	speedBonus: 500,
+};

@@ -998,3 +998,8 @@ tr:last-child td {
 		padding: 14px 16px;
 	}
 }
+.text-reveal,
+.written-response {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}

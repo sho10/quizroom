@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { io as client, type Socket } from "socket.io-client";
 import { createApp } from "../src/app.js";
 import { MemoryStore } from "./memory-store.js";
-import { quiz, multi } from "./fixture.js";
+import { quiz, multi, free } from "./fixture.js";
 import type { Ack, RoomView, Quiz, GuestIdentity } from "../../shared/types.js";
 
 test(
@@ -50,7 +50,7 @@ test(
 		const created = await http(
 			"/quizzes",
 			"POST",
-			{ ...quiz, questions: [...quiz.questions, multi] },
+			{ ...quiz, questions: [...quiz.questions, multi, free] },
 			true,
 		);
 		assert.equal(created.status, 201);
@@ -69,7 +69,17 @@ test(
 			"PUT",
 			{
 				...quiz,
-				questions: [quiz.questions[0], second, { ...multi, seconds: 30, speedBonus: 0 }],
+				questions: [
+					quiz.questions[0],
+					second,
+					{ ...multi, seconds: 30, speedBonus: 0 },
+					{
+						...free,
+						seconds: 30,
+						speedBonus: 0,
+						acceptedAnswers: ["Café", "カフェ", "Cafe"],
+					},
+				],
 			},
 			true,
 		);
@@ -255,7 +265,8 @@ test(
 			);
 		}
 		async function advance(action: "next" | "close" | "reveal", phase: RoomView["phase"]) {
-			const update = state(h, (v) => v.index === 2 && v.phase === phase);
+			const target = hostState.index + (action === "next" ? 1 : 0);
+			const update = state(h, (v) => v.index === target && v.phase === phase);
 			assert.ok((await emit(h, "host:action", { action, version: hostState.version })).ok);
 			hostState = await update;
 		}
@@ -285,6 +296,48 @@ test(
 				[result.players[0].score + 2000, 0],
 			);
 		}
+		await advance("next", "question");
+		assert.equal(hostState.question?.type, "freeText");
+		assert.deepEqual(hostState.question?.options, []);
+		const write = (socket: Socket, option: unknown) =>
+			emit(socket, "answer", { questionId: free.id, option });
+		for (const invalid of [1, [1], "", "　", "a".repeat(201)])
+			assert.equal((await write(p2, invalid)).ok, false);
+		const public4 = state(restored, (v) => v.index === 3 && v.answeredCount === 2);
+		const host4 = state(h, (v) => v.index === 3 && v.answeredCount === 2);
+		const raw = "  cAfE  ";
+		assert.ok(
+			(await Promise.all([write(again, raw), write(p2, "private response")])).every(
+				(r) => r.ok,
+			),
+		);
+		hostState = await host4;
+		for (const snapshot of [hostState, await public4])
+			assert.doesNotMatch(
+				JSON.stringify(snapshot),
+				/acceptedAnswers|Café|cAfE|private response/,
+			);
+		again.disconnect();
+		const last = connect({ code, role: "guest", token: a.token });
+		const own = await state(last, (v) => v.index === 3);
+		assert.equal(own.me?.selected, raw);
+		assert.equal(own.me?.points, undefined);
+		assert.doesNotMatch(JSON.stringify(own), /acceptedAnswers|private response/);
+		assert.equal((await write(last, "changed")).ok, false);
+		await advance("close", "closed");
+		assert.equal(hostState.textReveal, undefined);
+		const revealed = state(restored, (v) => v.index === 3 && v.phase === "reveal");
+		const personal = state(last, (v) => v.phase === "reveal");
+		await advance("reveal", "reveal");
+		for (const snapshot of [hostState, await revealed]) {
+			assert.deepEqual(snapshot.textReveal, {
+				acceptedAnswers: ["Café", "カフェ", "Cafe"],
+				correct: 1,
+				incorrect: 1,
+			});
+			assert.doesNotMatch(JSON.stringify(snapshot), /cAfE|private response/);
+		}
+		assert.equal((await personal).me?.points, 1000);
 		const projectedFinal = state(restored, (v) => v.phase === "finished");
 		const final = state(h, (v) => v.phase === "finished");
 		assert.ok(
@@ -295,12 +348,14 @@ test(
 		const stats = await (
 			await http("/rooms/" + code + "/analytics", "GET", undefined, true)
 		).json();
-		assert.equal(stats.answers, 6);
+		assert.equal(stats.answers, 8);
 		assert.equal(stats.accuracy, 0.5);
+		assert.ok(stats.questions[3].responses.some((r: { text: string }) => r.text === raw));
+		assert.equal((await http("/rooms/" + code + "/export.csv")).status, 401);
 		assert.equal(stats.leaderboard[0].name, "Alice");
 		assert.match(
 			await (await http("/rooms/" + code + "/export.csv", "GET", undefined, true)).text(),
-			/Alice/,
+			/private response/,
 		);
 	},
 );
