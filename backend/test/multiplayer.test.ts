@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { io as client, type Socket } from "socket.io-client";
 import { createApp } from "../src/app.js";
 import { MemoryStore } from "./memory-store.js";
-import { quiz } from "./fixture.js";
+import { quiz, multi } from "./fixture.js";
 import type { Ack, RoomView, Quiz, GuestIdentity } from "../../shared/types.js";
 
 test(
@@ -47,7 +47,12 @@ test(
 		const login = await http("/host/login", "POST", { key: "test-host-key" });
 		assert.equal(login.status, 200);
 		cookie = login.headers.get("set-cookie")!.split(";")[0];
-		const created = await http("/quizzes", "POST", quiz, true);
+		const created = await http(
+			"/quizzes",
+			"POST",
+			{ ...quiz, questions: [...quiz.questions, multi] },
+			true,
+		);
 		assert.equal(created.status, 201);
 		const q: Quiz = await created.json();
 		assert.equal(q.questions[0].type, "multipleChoice");
@@ -62,7 +67,10 @@ test(
 		const edited = await http(
 			"/quizzes/" + q.id,
 			"PUT",
-			{ ...quiz, questions: [quiz.questions[0], second] },
+			{
+				...quiz,
+				questions: [quiz.questions[0], second, { ...multi, seconds: 30, speedBonus: 0 }],
+			},
 			true,
 		);
 		assert.equal(edited.status, 200);
@@ -246,6 +254,37 @@ test(
 				[result.players[0].score + 1000, 0],
 			);
 		}
+		async function advance(action: "next" | "close" | "reveal", phase: RoomView["phase"]) {
+			const update = state(h, (v) => v.index === 2 && v.phase === phase);
+			assert.ok((await emit(h, "host:action", { action, version: hostState.version })).ok);
+			hostState = await update;
+		}
+		await advance("next", "question");
+		assert.equal(hostState.question?.type, "multipleSelection");
+		const vote = (socket: Socket, option: number | number[]) =>
+			emit(socket, "answer", { questionId: multi.id, option });
+		for (const invalid of [1, [], [1, 1], [0, 3]])
+			assert.equal((await vote(p2, invalid)).ok, false);
+		const answers3 = state(h, (v) => v.index === 2 && v.answeredCount === 2);
+		const votes = await Promise.all([vote(reconnected, [2, 0]), vote(p2, [1, 2])]);
+		assert.ok(votes.every((v) => v.ok));
+		hostState = await answers3;
+		assert.doesNotMatch(JSON.stringify(hostState), /correctIndices|distribution/);
+		assert.equal((await vote(p2, [0, 2])).ok, false);
+		reconnected.disconnect();
+		const again = connect({ code, role: "guest", token: a.token });
+		assert.deepEqual((await state(again, (v) => v.index === 2)).me?.selected, [2, 0]);
+		await advance("close", "closed");
+		const screen3 = state(restored, (v) => v.index === 2 && v.phase === "reveal");
+		await advance("reveal", "reveal");
+		for (const snapshot of [hostState, await screen3]) {
+			assert.deepEqual(snapshot.correctIndices, [0, 2]);
+			assert.deepEqual(snapshot.distribution, [1, 1, 2]);
+			assert.deepEqual(
+				snapshot.players.map((p) => p.score),
+				[result.players[0].score + 2000, 0],
+			);
+		}
 		const projectedFinal = state(restored, (v) => v.phase === "finished");
 		const final = state(h, (v) => v.phase === "finished");
 		assert.ok(
@@ -256,7 +295,7 @@ test(
 		const stats = await (
 			await http("/rooms/" + code + "/analytics", "GET", undefined, true)
 		).json();
-		assert.equal(stats.answers, 4);
+		assert.equal(stats.answers, 6);
 		assert.equal(stats.accuracy, 0.5);
 		assert.equal(stats.leaderboard[0].name, "Alice");
 		assert.match(

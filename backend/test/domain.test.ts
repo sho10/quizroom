@@ -14,7 +14,7 @@ import {
 } from "../src/domain.js";
 import { quizSchema } from "../src/validation.js";
 import { issueHostCookie, verifyHost, COOKIE } from "../src/auth.js";
-import { quiz } from "./fixture.js";
+import { quiz, multi } from "./fixture.js";
 const start = () => {
 	const room = newRoom("ABCD23", quiz, 1000);
 	const alice = addPlayer(room, "Alice"),
@@ -119,4 +119,43 @@ test("True/False accepts either correct answer and rejects altered options", () 
 		{ options: [{ en: "True", ja: "誤り" }, options[1]] },
 	])
 		assert.equal(parse(patch).success, false);
+});
+
+test("Multiple Selection requires at least two distinct in-range correct indexes", () => {
+	const parse = (patch: object) =>
+		quizSchema.safeParse({ ...quiz, questions: [{ ...multi, ...patch }] }).success;
+	assert.ok(parse({}));
+	for (const correctIndices of [undefined, [], [0], [0, 0], [0, 3], [0, -1], [0, 1.5]])
+		assert.equal(parse({ correctIndices }), false);
+	assert.equal(parse({ correctIndex: 0 }), false);
+	assert.equal(parse({ type: "multipleChoice", correctIndex: 1 }), false);
+});
+test("Multiple Selection scores exact sets once with a speed bonus", () => {
+	const room = newRoom("ABCD23", { ...quiz, questions: [multi] }, 1000);
+	const players = ["Alice", "Bob", "Cara", "Dave"].map((name) => addPlayer(room, name));
+	hostAction(room, "start", room.version, 1000);
+	const answer = (i: number, option: number | number[], now = 2000) =>
+		submitAnswer(room, players[i].id, multi.id, option, now);
+	for (const invalid of [0, [], [0, 0], [0, 3], [-1], [1.2]])
+		assert.throws(() => answer(0, invalid));
+	assert.throws(() => answer(0, [0, 2], 6000));
+	assert.ok(answer(0, [2, 0]));
+	assert.equal(answer(0, [0, 2]), false);
+	assert.throws(() => answer(0, [0]));
+	answer(1, [0]);
+	answer(2, [0, 1]);
+	answer(3, [0, 1, 2]);
+	assert.deepEqual(
+		room.answers.map((a) => a.points),
+		[1400, 0, 0, 0],
+	);
+	assert.deepEqual(view(room, players[0].id).me?.selected, [2, 0]);
+	hostAction(room, "close", room.version, 3000);
+	assert.doesNotMatch(JSON.stringify(view(room)), /correctIndices|distribution/);
+	hostAction(room, "reveal", room.version, 3100);
+	assert.deepEqual(view(room).distribution, [4, 2, 2]);
+	hostAction(room, "next", room.version, 3200);
+	assert.equal(analytics(room).accuracy, 0.25);
+	assert.deepEqual(analytics(room).questions[0].distribution, [4, 2, 2]);
+	assert.match(resultsCsv(room), /"Alice","1400","1","1"/);
 });

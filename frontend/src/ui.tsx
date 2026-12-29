@@ -5,6 +5,13 @@ export const localized = (value: LocalText, lang: Language) =>
 	lang === "ja" && value.ja?.trim() ? value.ja : value.en;
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const format = (n: number) => n.toLocaleString();
+export function toggleOption(values: number[], index: number) {
+	return values.includes(index) ? values.filter((i) => i !== index) : [...values, index];
+}
+export function selectionPercent(room: RoomView, index: number) {
+	const total = room.distribution?.reduce((sum, count) => sum + count, 0) ?? 0;
+	return total ? Math.round((100 * (room.distribution?.[index] ?? 0)) / total) : 0;
+}
 export const letters = "ABCDEF";
 export function accentText(hex: string) {
 	const rgb = [1, 3, 5]

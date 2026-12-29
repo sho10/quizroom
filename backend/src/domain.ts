@@ -24,7 +24,7 @@ export interface Player {
 export interface Answer {
 	playerId: string;
 	questionId: string;
-	option: number;
+	option: number | number[];
 	responseMs: number;
 	points: number;
 }
@@ -120,20 +120,36 @@ export function hostAction(room: Room, action: HostAction, expectedVersion: numb
 	} else throw new DomainError("Action is not available in this phase.", 409);
 	room.version++;
 }
+function matches(a: Answer["option"], b: Answer["option"] | undefined) {
+	if (!Array.isArray(a)) return a === b;
+	return Array.isArray(b) && a.length === b.length && a.every((i) => b.includes(i));
+}
+function distribution(question: QuizInput["questions"][number], answers: Answer[]) {
+	const counts = question.options.map(() => 0);
+	for (const { option } of answers) {
+		for (const i of Array.isArray(option) ? option : [option]) counts[i]++;
+	}
+	return counts;
+}
 export function submitAnswer(
 	room: Room,
 	playerId: string,
 	questionId: string,
-	option: number,
+	option: number | number[],
 	now: number,
 ) {
 	if (!room.players.some((p) => p.id === playerId))
 		throw new DomainError("Unknown participant.", 403);
+	if (Array.isArray(option)) {
+		if (!option.length || new Set(option).size !== option.length)
+			throw new DomainError("Invalid selection.");
+		option = [...option];
+	}
 	const existing = room.answers.find(
 		(a) => a.playerId === playerId && a.questionId === questionId,
 	);
 	if (existing) {
-		if (existing.option !== option)
+		if (!matches(option, existing.option))
 			throw new DomainError("An answer has already been submitted.", 409);
 		return false; // idempotent retry
 	}
@@ -147,14 +163,17 @@ export function submitAnswer(
 		now >= room.deadline
 	)
 		throw new DomainError("This question is no longer accepting answers.", 409);
-	if (!Number.isInteger(option) || option < 0 || option >= question.options.length)
+	const selected = Array.isArray(option) ? option : [option];
+	if (
+		(question.type === "multipleSelection") !== Array.isArray(option) ||
+		selected.some((i) => !Number.isInteger(i) || i < 0 || i >= question.options.length)
+	)
 		throw new DomainError("Invalid answer option.");
 	const responseMs = Math.max(0, now - room.openedAt);
 	const remaining = Math.max(0, 1 - responseMs / (question.seconds * 1000));
-	const points =
-		option === question.correctIndex
-			? question.points + Math.floor(question.speedBonus * remaining)
-			: 0;
+	const points = matches(option, question.correctIndices ?? question.correctIndex)
+		? question.points + Math.floor(question.speedBonus * remaining)
+		: 0;
 	room.answers.push({ playerId, questionId, option, responseMs, points });
 	room.version++;
 	return true;
@@ -209,11 +228,9 @@ export function view(room: Room, playerId?: string, now = Date.now()): RoomView 
 		players,
 		answeredCount: answers.length,
 		question,
+		correctIndices: reveal && question ? current.correctIndices : undefined,
 		correctIndex: reveal && question ? current.correctIndex : undefined,
-		distribution:
-			reveal && question
-				? current.options.map((_, i) => answers.filter((a) => a.option === i).length)
-				: undefined,
+		distribution: reveal && question ? distribution(current, answers) : undefined,
 		me: me
 			? {
 					id: me.id,
@@ -247,9 +264,9 @@ export function analytics(room: Room): Analytics {
 			id: q.id,
 			text: q.text,
 			answers: answers.length,
-			correct: answers.filter((a) => a.option === q.correctIndex).length,
+			correct: answers.filter((a) => a.points > 0).length,
 			averageResponseMs: mean(answers),
-			distribution: q.options.map((_, i) => answers.filter((a) => a.option === i).length),
+			distribution: distribution(q, answers),
 		};
 	});
 	return {
@@ -277,10 +294,7 @@ export function resultsCsv(room: Room): string {
 	];
 	for (const p of stats.leaderboard) {
 		const answers = room.answers.filter((a) => a.playerId === p.id);
-		const correct = answers.filter(
-			(a) =>
-				room.quiz.questions.find((q) => q.id === a.questionId)?.correctIndex === a.option,
-		).length;
+		const correct = answers.filter((a) => a.points > 0).length;
 		rows.push([p.name, p.score, answers.length, correct, mean(answers) ?? ""]);
 	}
 	return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";

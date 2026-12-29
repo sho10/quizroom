@@ -23,3 +23,14 @@ export const quiz: QuizInput = {
 		},
 	],
 };
+
+export const multi: QuizInput["questions"][number] = {
+	id: "550e8400-e29b-41d4-a716-446655440002",
+	type: "multipleSelection",
+	text: { en: "Which numbers are even?" },
+	options: [{ en: "2" }, { en: "3" }, { en: "4" }],
+	correctIndices: [0, 2],
+	seconds: 5,
+	points: 1000,
+	speedBonus: 500,
+};

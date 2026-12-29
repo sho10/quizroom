@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { trueFalseOptions, type Question, type QuizInput } from "../../shared/types.js";
 import { api } from "./api";
 import { blankQuestion } from "./demo";
-import { Button, ErrorBox, msg, letters, type T } from "./ui";
+import { toggleOption, Button, ErrorBox, msg, letters, type T } from "./ui";
 export function Editor({
 	t,
 	initial,
@@ -26,19 +26,36 @@ export function Editor({
 		[translations, setTranslations] = useState(
 			initial.questions.some((x) => !!x.text.ja) || !!initial.title.ja,
 		);
-	const choices = useRef(new Map<string, Pick<Question, "options" | "correctIndex">>());
+	const choices = useRef(new Map<string, Question>());
 	function changeType(i: number, q: Question, type: string) {
 		if (type === "trueFalse") {
-			choices.current.set(q.id, { options: q.options, correctIndex: q.correctIndex });
-			updateQ(i, { type, options: trueFalseOptions, correctIndex: 0 });
-		} else {
-			const previous = choices.current.get(q.id);
+			choices.current.set(q.id, q);
 			updateQ(i, {
-				type: "multipleChoice",
-				options: previous?.options ?? q.options,
-				correctIndex: previous?.correctIndex ?? q.correctIndex,
+				type,
+				options: trueFalseOptions,
+				correctIndex: 0,
+				correctIndices: undefined,
 			});
+			return;
 		}
+		const source = q.type === "trueFalse" ? (choices.current.get(q.id) ?? q) : q;
+		const correct = source.correctIndices ?? [source.correctIndex ?? 0];
+		updateQ(
+			i,
+			type === "multipleSelection"
+				? {
+						type,
+						options: source.options,
+						correctIndex: undefined,
+						correctIndices: correct,
+					}
+				: {
+						type: "multipleChoice",
+						options: source.options,
+						correctIndex: correct[0] ?? 0,
+						correctIndices: undefined,
+					},
+		);
 	}
 	function updateQ(index: number, patch: Partial<QuizInput["questions"][number]>) {
 		setQuiz((q) => ({
@@ -48,6 +65,18 @@ export function Editor({
 	}
 	async function save(e: FormEvent) {
 		e.preventDefault();
+		const invalid = quiz.questions.findIndex(
+			(q) => q.type === "multipleSelection" && (q.correctIndices?.length ?? 0) < 2,
+		);
+		if (invalid >= 0) {
+			setError(
+				t(
+					`Question ${invalid + 1} needs at least two correct answers.`,
+					`問題${invalid + 1}は正解を2つ以上選んでください。`,
+				),
+			);
+			return;
+		}
 		setBusy(true);
 		setError("");
 		try {
@@ -261,6 +290,9 @@ export function Editor({
 						>
 							<option value="multipleChoice">{t("Multiple Choice", "選択式")}</option>
 							<option value="trueFalse">{t("True/False", "正誤式")}</option>
+							<option value="multipleSelection">
+								{t("Multiple Selection", "複数選択式")}
+							</option>
 						</select>
 					</label>
 					<label>
@@ -289,25 +321,40 @@ export function Editor({
 						</label>
 					)}
 					<p className="muted">
-						{t(
-							"Select the radio button beside the correct answer.",
-							"正解の選択肢のラジオボタンを選んでください。",
-						)}
+						{q.type === "multipleSelection"
+							? t(
+									"Mark at least two correct answers.",
+									"正解を2つ以上選んでください。",
+								)
+							: t(
+									"Select the radio button beside the correct answer.",
+									"正解の選択肢のラジオボタンを選んでください。",
+								)}
 					</p>
 					{q.options.map((o, j) => (
 						<div
 							className={
-								"option-edit " + (q.correctIndex === j ? "correct-edit" : "")
+								"option-edit " +
+								((q.correctIndices?.includes(j) ?? q.correctIndex === j)
+									? "correct-edit"
+									: "")
 							}
 							key={j}
 						>
 							<input
 								aria-label={t("Correct answer", "正解") + " " + letters[j]}
-								type="radio"
+								type={q.type === "multipleSelection" ? "checkbox" : "radio"}
 								id={q.id + "-" + j}
 								name={"correct-" + q.id}
-								checked={q.correctIndex === j}
-								onChange={() => updateQ(i, { correctIndex: j })}
+								checked={q.correctIndices?.includes(j) ?? q.correctIndex === j}
+								onChange={() =>
+									updateQ(
+										i,
+										q.correctIndices
+											? { correctIndices: toggleOption(q.correctIndices, j) }
+											: { correctIndex: j },
+									)
+								}
 							/>
 							<span className="letter">{letters[j]}</span>
 							{q.type === "trueFalse" ? (
@@ -359,12 +406,17 @@ export function Editor({
 										onClick={() =>
 											updateQ(i, {
 												options: q.options.filter((_, k) => k !== j),
+												correctIndices: q.correctIndices
+													?.filter((k) => k !== j)
+													.map((k) => (k > j ? k - 1 : k)),
 												correctIndex:
-													q.correctIndex === j
-														? 0
-														: q.correctIndex > j
-															? q.correctIndex - 1
-															: q.correctIndex,
+													q.correctIndex === undefined
+														? undefined
+														: q.correctIndex === j
+															? 0
+															: q.correctIndex > j
+																? q.correctIndex - 1
+																: q.correctIndex,
 											})
 										}
 									>

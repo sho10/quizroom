@@ -9,6 +9,8 @@ import {
 	format,
 	letters,
 	accentText,
+	toggleOption,
+	selectionPercent,
 	phaseLabel,
 	type T,
 } from "./ui";
@@ -96,7 +98,8 @@ export function Live({
 	const { room, connected, error, busy, seconds, socketRef, setBusy, setError } =
 		useRoom(identity);
 	const isHost = identity.role === "host";
-	function send(event: string, data: unknown) {
+	const [draft, setDraft] = useState<{ key: string; values: number[]; locked?: boolean }>();
+	function send(event: string, data: unknown, onSuccess?: () => void) {
 		const socket = socketRef.current;
 		if (!socket?.connected) return;
 		setBusy(true);
@@ -114,6 +117,7 @@ export function Live({
 				return;
 			}
 			setBusy(false);
+			if (result?.ok) onSuccess?.();
 			if (result && !result.ok) {
 				setError(result.error);
 			}
@@ -141,6 +145,20 @@ export function Live({
 	const reveal = room.phase === "reveal",
 		finished = room.phase === "finished",
 		q = room.question;
+	const multi = q?.type === "multipleSelection";
+	const key = room.code + "/" + q?.id;
+	const current = draft?.key === key ? draft : undefined;
+	const submitted = room.me?.selected ?? (current?.locked ? current.values : undefined);
+	const disabled =
+		isHost ||
+		!connected ||
+		busy ||
+		room.phase !== "question" ||
+		submitted !== undefined ||
+		seconds === 0;
+	const picks = current?.values ?? [];
+	const selection = submitted ?? (room.phase === "question" && seconds > 0 ? picks : []);
+
 	return (
 		<div
 			className="live"
@@ -323,25 +341,40 @@ export function Live({
 							</div>
 						)}
 						<h2 className="question-title">{q ? localized(q.text, lang) : ""}</h2>
+						{multi && (
+							<p className="muted">
+								{t(
+									"Select all that apply.",
+									"当てはまるものをすべて選んでください。",
+								)}
+							</p>
+						)}
 						{q && (
 							<div className="answer-grid">
 								{q.options.map((o, i) => {
-									const mine = room.me?.selected === i;
-									const correct = reveal && room.correctIndex === i;
+									const mine = Array.isArray(selection)
+										? selection.includes(i)
+										: selection === i;
+									const correct =
+										reveal &&
+										(room.correctIndices?.includes(i) ??
+											room.correctIndex === i);
 									return (
 										<button
 											key={i}
 											className={`answer-card option-${i} ${mine ? "chosen" : ""} ${correct ? "correct" : ""}`}
-											disabled={
-												isHost ||
-												!connected ||
-												busy ||
-												room.phase !== "question" ||
-												room.me?.selected !== undefined ||
-												seconds === 0
-											}
+											disabled={disabled}
+											aria-pressed={multi ? mine : undefined}
 											onClick={() =>
-												send("answer", { questionId: q.id, option: i })
+												multi
+													? setDraft({
+															key,
+															values: toggleOption(picks, i),
+														})
+													: send("answer", {
+															questionId: q.id,
+															option: i,
+														})
 											}
 										>
 											<span className="answer-letter">{letters[i]}</span>
@@ -350,7 +383,12 @@ export function Live({
 												{reveal && (
 													<small>
 														{room.distribution?.[i] ?? 0}{" "}
-														{t("answers", "回答")}
+														{multi
+															? t("selections", "選択") +
+																" (" +
+																selectionPercent(room, i) +
+																"%)"
+															: t("answers", "回答")}
 													</small>
 												)}
 											</span>
@@ -412,25 +450,47 @@ export function Live({
 							</div>
 						) : (
 							<div className="participant-feedback" role="status">
-								{reveal
-									? room.me?.selected === undefined
-										? t(
-												"You did not answer this question.",
-												"この問題は未回答です。",
+								{reveal ? (
+									submitted === undefined ? (
+										t(
+											"You did not answer this question.",
+											"この問題は未回答です。",
+										)
+									) : (
+										t("Points earned: ", "獲得点：") +
+										format(room.me?.points ?? 0)
+									)
+								) : submitted !== undefined ? (
+									t(
+										"Answer locked in. Wait for the reveal.",
+										"回答を受け付けました。正解発表までお待ちください。",
+									)
+								) : room.phase === "closed" || seconds === 0 ? (
+									t(
+										"Time is up. Wait for the reveal.",
+										"回答時間終了。正解発表までお待ちください。",
+									)
+								) : multi && q ? (
+									<Button
+										disabled={disabled || !picks.length}
+										onClick={() =>
+											send(
+												"answer",
+												{ questionId: q.id, option: picks },
+												() =>
+													setDraft((prev) =>
+														prev?.key === key
+															? { ...prev, locked: true }
+															: prev,
+													),
 											)
-										: t("Points earned: ", "獲得点：") +
-											format(room.me?.points ?? 0)
-									: room.me?.selected !== undefined
-										? t(
-												"Answer locked in. Wait for the reveal.",
-												"回答を受け付けました。正解発表までお待ちください。",
-											)
-										: room.phase === "closed" || seconds === 0
-											? t(
-													"Time is up. Wait for the reveal.",
-													"回答時間終了。正解発表までお待ちください。",
-												)
-											: t("Choose one answer.", "答えを1つ選んでください。")}
+										}
+									>
+										{t("Submit Answer", "回答を送信")}
+									</Button>
+								) : (
+									t("Choose one answer.", "答えを1つ選んでください。")
+								)}
 							</div>
 						)}
 					</section>

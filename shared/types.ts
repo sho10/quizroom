@@ -3,7 +3,7 @@ export interface LocalText {
 	en: string;
 	ja?: string;
 }
-export const questionTypes = ["multipleChoice", "trueFalse"] as const;
+export const questionTypes = ["multipleChoice", "trueFalse", "multipleSelection"] as const;
 export const trueFalseOptions = [
 	{ en: "True", ja: "正しい" },
 	{ en: "False", ja: "誤り" },
@@ -14,7 +14,8 @@ export interface Question {
 	id: string;
 	text: LocalText;
 	options: LocalText[];
-	correctIndex: number;
+	correctIndex?: number;
+	correctIndices?: number[];
 	seconds: number;
 	points: number;
 	speedBonus: number;
@@ -48,10 +49,11 @@ export interface RoomView {
 	deadline: number | null;
 	players: PlayerScore[];
 	answeredCount: number;
-	question?: Omit<Question, "correctIndex">;
+	question?: Omit<Question, "correctIndex" | "correctIndices">;
 	correctIndex?: number;
+	correctIndices?: number[];
 	distribution?: number[];
-	me?: { id: string; name: string; selected?: number; score: number; points?: number };
+	me?: { id: string; name: string; selected?: number | number[]; score: number; points?: number };
 }
 export interface RoomSummary {
 	code: string;

@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { PostgresStore } from "../src/store.js";
 import { addPlayer, hostAction, submitAnswer, expire } from "../src/domain.js";
-import { quiz } from "./fixture.js";
+import { quiz, multi } from "./fixture.js";
 
 test(
 	"PostgreSQL serializes concurrent writes and preserves sessions across store instances",
@@ -24,6 +24,21 @@ test(
 			process.env.SCHEMA_PATH ??= "../db/schema.sql";
 			const store = new PostgresStore(pool);
 			await store.init();
+			const created = await store.saveQuiz({ ...quiz, questions: [multi] });
+			const edited = { ...multi, correctIndices: [1, 2] };
+			await store.saveQuiz({ ...quiz, questions: [edited] }, created.id);
+			const saved = await new PostgresStore(pool).getQuiz(created.id);
+			assert.deepEqual(saved.questions, [edited]);
+			const session = await store.createRoom(saved);
+			const guest = await store.mutate(session.code, (r) => addPlayer(r, "Carol"));
+			await store.mutate(session.code, (r) => hostAction(r, "start", r.version, 1000));
+			await store.mutate(session.code, (r) =>
+				submitAnswer(r, guest.result.id, multi.id, [2, 1], 2000),
+			);
+			const persisted = await new PostgresStore(pool).getRoom(session.code);
+			assert.deepEqual(persisted.answers[0].option, [2, 1]);
+			assert.equal(persisted.answers[0].points, 1400);
+			await store.mutate(session.code, (r) => expire(r, 6000));
 			const room = await store.createRoom(quiz);
 			const [a, b] = await Promise.all([
 				store.mutate(room.code, (r) => addPlayer(r, "Alice")),

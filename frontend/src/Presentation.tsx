@@ -1,7 +1,7 @@
 import { useState, useEffect, type CSSProperties } from "react";
 import type { Language } from "../../shared/types.js";
 import { useRoom } from "./Live";
-import { accentText, format, letters, localized, phaseLabel, type T } from "./ui";
+import { selectionPercent, accentText, format, letters, localized, phaseLabel, type T } from "./ui";
 import "./presentation.css";
 
 export function Presentation({
@@ -133,10 +133,20 @@ export function Presentation({
 									</div>
 								)}
 								<h1>{localized(q.text, lang)}</h1>
+								{q.type === "multipleSelection" && (
+									<strong>
+										{t(
+											"Select all that apply.",
+											"当てはまるものをすべて選んでください。",
+										)}
+									</strong>
+								)}
 								<div className="projection-options">
 									{q.options.map((option, i) => {
 										const count = room.distribution?.[i];
-										const correct = room.correctIndex === i;
+										const correct =
+											room.correctIndices?.includes(i) ??
+											room.correctIndex === i;
 										return (
 											<div key={i} className={correct ? "right" : ""}>
 												<b>{letters[i]}</b>
@@ -144,12 +154,7 @@ export function Presentation({
 												{count !== undefined && (
 													<span>
 														{correct && t("✓ Correct · ", "✓ 正解 · ")}
-														{count} (
-														{Math.round(
-															(100 * count) /
-																Math.max(room.answeredCount, 1),
-														)}
-														%)
+														{count} ({selectionPercent(room, i)}%)
 													</span>
 												)}
 											</div>

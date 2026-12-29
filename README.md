@@ -7,6 +7,7 @@ Built with React, TypeScript, Node.js, Express, Socket.IO, PostgreSQL and Redis.
 ## Features
 
 - Create, edit, duplicate and delete multilingual quizzes with 2–6 answer options per question.
+- Mix Multiple Choice, True/False and Multiple Selection in a single quiz.
 - Configure question time limits, base points and maximum speed bonuses.
 - Host live sessions with unique six-character room codes, a waiting room and explicit host controls.
 - Guest participation with a generated reconnect credential; reconnect after a network interruption or refresh in the same browser tab.
@@ -89,6 +90,8 @@ stateDiagram-v2
     Finished --> [*]
 ```
 
+For **Multiple Selection**, check at least two correct options in the editor. Players can select and deselect options until they press **Submit Answer**. The server scores the submission at that moment. Only an exact match earns points, in any order. Missing or extra selections earn zero. Each submission counts once toward participation and accuracy. Reveal percentages divide each option’s count by the total number of selections. For example, if two players choose A+C and B+C, C receives 2 of 4 selections (50%).
+
 For correct answers:
 
 `score = base points + floor(max speed bonus × fraction of time remaining)`
@@ -109,7 +112,7 @@ Incorrect answers receive zero points. Set the speed bonus to zero for fixed sco
 | GET                | /api/rooms/:code/analytics          | Host, finished rooms            |
 | GET                | /api/rooms/:code/export.csv         | Host, finished rooms            |
 
-The Socket.IO handshake requires a room code and role. Hosts need a host cookie, guests need a participant token and presenters have read-only access with the code alone. `room:state` delivers authoritative snapshots. `host:action` accepts an action and expected version; `answer` accepts a question ID and answer index. Both acknowledge success or validation errors.
+The Socket.IO handshake requires a room code and role. Hosts need a host cookie, guests need a participant token and presenters have read-only access with the code alone. `room:state` delivers authoritative snapshots. `host:action` accepts an action and expected version; `answer` accepts a question ID and a zero-based option index for single-answer questions. For `type: "multipleSelection"`, save `correctIndices` instead of `correctIndex` and submit a nonempty array of distinct option indexes, for example `{"questionId":"550e8400-e29b-41d4-a716-446655440002","option":[2,0]}`. The room snapshot returns the player's own array in `me.selected` and publishes `correctIndices` only during reveal. Existing JSONB records need no migration. Questions without a type retain Multiple Choice behaviour. Both socket events acknowledge success or validation errors.
 
 ## Project structure
 

@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { questionTypes, trueFalseOptions } from "../../shared/types.js";
+const index = z.number().int().min(0).max(5);
+const indices = z
+	.array(index)
+	.max(6)
+	.refine((values) => new Set(values).size === values.length, "Duplicate option");
 const text = (max: number) =>
 	z
 		.object({
@@ -29,15 +34,24 @@ export const quizSchema = z
 						type: z.enum(questionTypes).default("multipleChoice"),
 						text: text(500),
 						options: z.array(text(200)).min(2).max(6),
-						correctIndex: z.number().int().min(0).max(5),
+						correctIndex: index.optional(),
+						correctIndices: indices.optional(),
 						seconds: z.number().int().min(5).max(180),
 						points: z.number().int().min(1).max(10000),
 						speedBonus: z.number().int().min(0).max(10000),
 					})
 					.strict()
 					.refine(
-						(q) => q.correctIndex < q.options.length,
-						"Correct answer is out of range",
+						(q) =>
+							q.type === "multipleSelection"
+								? q.correctIndex === undefined &&
+									!!q.correctIndices &&
+									q.correctIndices.length >= 2 &&
+									q.correctIndices.every((i) => i < q.options.length)
+								: q.correctIndices === undefined &&
+									q.correctIndex !== undefined &&
+									q.correctIndex < q.options.length,
+						"Select valid correct answers (at least two for Multiple Selection)",
 					)
 					.refine(
 						(q) =>
@@ -71,6 +85,6 @@ export const codeSchema = z
 	.regex(/^[A-HJ-NP-Z2-9]{6}$/);
 export const guestSchema = z.object({ name: z.string().trim().min(1).max(30) }).strict();
 export const answerSchema = z
-	.object({ questionId: z.string().uuid(), option: z.number().int().min(0).max(5) })
+	.object({ questionId: z.string().uuid(), option: z.union([index, indices.min(1)]) })
 	.strict();
 export const actionSchema = z.enum(["start", "close", "reveal", "next", "toggleLeaderboard"]);

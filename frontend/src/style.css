@@ -570,6 +570,7 @@ tr:last-child td {
 	border-color: #6fb88c;
 	background: #f3fbf5;
 }
+.option-edit input[type="checkbox"],
 .option-edit input[type="radio"] {
 	accent-color: #207a4a;
 	flex-shrink: 0;
