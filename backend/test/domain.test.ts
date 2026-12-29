@@ -101,3 +101,22 @@ test("host cookie signature and expiry", () => {
 	assert.equal(verifyHost(COOKIE + "=" + token + "0", key, 2000), false);
 	assert.equal(verifyHost(COOKIE + "=" + token, key, 86402000), false);
 });
+
+test("True/False accepts either correct answer and rejects altered options", () => {
+	const options = [{ en: "True" }, { en: "False" }];
+	const parse = (patch: object) =>
+		quizSchema.safeParse({
+			...quiz,
+			questions: [{ ...quiz.questions[0], type: "trueFalse", options, ...patch }],
+		});
+	for (const correctIndex of [0, 1]) assert.ok(parse({ correctIndex }).success);
+	for (const patch of [
+		{ type: "unknown" },
+		{ correctIndex: 2 },
+		{ options: options.slice(1) },
+		{ options: [...options, { en: "Maybe" }] },
+		{ options: [...options].reverse() },
+		{ options: [{ en: "True", ja: "誤り" }, options[1]] },
+	])
+		assert.equal(parse(patch).success, false);
+});

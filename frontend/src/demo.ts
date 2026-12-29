@@ -19,6 +19,7 @@ export function uid() {
 }
 export const blankQuestion = (): Question => ({
 	id: uid(),
+	type: "multipleChoice",
 	text: { en: "", ja: "" },
 	options: [
 		{ en: "", ja: "" },

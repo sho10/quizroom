@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { questionTypes, trueFalseOptions } from "../../shared/types.js";
 const text = (max: number) =>
 	z
 		.object({
@@ -25,6 +26,7 @@ export const quizSchema = z
 				z
 					.object({
 						id: z.string().uuid(),
+						type: z.enum(questionTypes).default("multipleChoice"),
 						text: text(500),
 						options: z.array(text(200)).min(2).max(6),
 						correctIndex: z.number().int().min(0).max(5),
@@ -36,6 +38,22 @@ export const quizSchema = z
 					.refine(
 						(q) => q.correctIndex < q.options.length,
 						"Correct answer is out of range",
+					)
+					.refine(
+						(q) =>
+							q.type !== "trueFalse" ||
+							(q.options.length === 2 &&
+								trueFalseOptions.every(
+									(o, i) =>
+										q.options[i]?.en === o.en &&
+										(q.options[i].ja === undefined || q.options[i].ja === o.ja),
+								)),
+						"True/False options must be True followed by False",
+					)
+					.transform((q) =>
+						q.type === "trueFalse"
+							? { ...q, options: structuredClone(trueFalseOptions) }
+							: q,
 					),
 			)
 			.min(1)

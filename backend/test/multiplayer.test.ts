@@ -50,6 +50,22 @@ test(
 		const created = await http("/quizzes", "POST", quiz, true);
 		assert.equal(created.status, 201);
 		const q: Quiz = await created.json();
+		assert.equal(q.questions[0].type, "multipleChoice");
+		const second = {
+			...quiz.questions[1],
+			type: "trueFalse",
+			text: { en: "3 + 3 = 7" },
+			options: [{ en: "True" }, { en: "False" }],
+			correctIndex: 1,
+			seconds: 30,
+		};
+		const edited = await http(
+			"/quizzes/" + q.id,
+			"PUT",
+			{ ...quiz, questions: [quiz.questions[0], second] },
+			true,
+		);
+		assert.equal(edited.status, 200);
 		const { code } = (await (await http("/rooms", "POST", { quizId: q.id }, true)).json()) as {
 			code: string;
 		};
@@ -198,16 +214,38 @@ test(
 		);
 		hostState = await next;
 		assert.equal((await reset).showLeaderboard, false);
+		assert.equal(hostState.question?.type, "trueFalse");
+		assert.equal(hostState.question?.seconds, 30);
+		assert.deepEqual(
+			hostState.question?.options.map((o) => o.en),
+			["True", "False"],
+		);
+		assert.equal(hostState.correctIndex, undefined);
+		const questionId = second.id;
+		assert.equal((await emit(p2, "answer", { questionId, option: 2 })).ok, false);
+		const both = state(h, (v) => v.index === 1 && v.answeredCount === 2);
+		assert.ok((await emit(p2, "answer", { questionId, option: 0 })).ok);
+		assert.ok((await emit(reconnected, "answer", { questionId, option: 1 })).ok);
+		hostState = await both;
 		const close2 = state(h, (v) => v.index === 1 && v.phase === "closed");
 		assert.ok(
 			(await emit(h, "host:action", { action: "close", version: hostState.version })).ok,
 		);
 		hostState = await close2;
+		const publicReveal = state(restored, (v) => v.index === 1 && v.phase === "reveal");
 		const reveal2 = state(h, (v) => v.index === 1 && v.phase === "reveal");
 		assert.ok(
 			(await emit(h, "host:action", { action: "reveal", version: hostState.version })).ok,
 		);
 		hostState = await reveal2;
+		for (const snapshot of [hostState, await publicReveal]) {
+			assert.equal(snapshot.correctIndex, 1);
+			assert.deepEqual(snapshot.distribution, [1, 1]);
+			assert.deepEqual(
+				snapshot.players.map((p) => p.score),
+				[result.players[0].score + 1000, 0],
+			);
+		}
 		const projectedFinal = state(restored, (v) => v.phase === "finished");
 		const final = state(h, (v) => v.phase === "finished");
 		assert.ok(
@@ -218,7 +256,7 @@ test(
 		const stats = await (
 			await http("/rooms/" + code + "/analytics", "GET", undefined, true)
 		).json();
-		assert.equal(stats.answers, 2);
+		assert.equal(stats.answers, 4);
 		assert.equal(stats.accuracy, 0.5);
 		assert.equal(stats.leaderboard[0].name, "Alice");
 		assert.match(

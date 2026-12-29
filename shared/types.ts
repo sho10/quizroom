@@ -3,7 +3,14 @@ export interface LocalText {
 	en: string;
 	ja?: string;
 }
+export const questionTypes = ["multipleChoice", "trueFalse"] as const;
+export const trueFalseOptions = [
+	{ en: "True", ja: "正しい" },
+	{ en: "False", ja: "誤り" },
+];
 export interface Question {
+	// Older quizzes and room snapshots omit the type.
+	type?: (typeof questionTypes)[number];
 	id: string;
 	text: LocalText;
 	options: LocalText[];

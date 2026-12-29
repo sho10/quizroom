@@ -187,6 +187,7 @@ export function view(room: Room, playerId?: string, now = Date.now()): RoomView 
 		current && room.phase !== "finished"
 			? {
 					id: current.id,
+					type: current.type ?? "multipleChoice",
 					text: current.text,
 					options: current.options,
 					seconds: current.seconds,
