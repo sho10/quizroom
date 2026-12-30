@@ -1,6 +1,10 @@
 import { useRef, useState, type FormEvent } from "react";
 import {
 	maxAcceptedAnswers,
+	maxReferenceLength,
+	maxCriteriaLength,
+	validWrittenText,
+	type FreeTextGrading,
 	maxAnswerLength,
 	validAnswerText,
 	trueFalseOptions,
@@ -9,7 +13,7 @@ import {
 } from "../../shared/types.js";
 import { api } from "./api";
 import { blankQuestion } from "./demo";
-import { toggleOption, Button, ErrorBox, msg, letters, type T } from "./ui";
+import { GradingNotice, toggleOption, Button, ErrorBox, msg, letters, type T } from "./ui";
 export function Editor({
 	t,
 	initial,
@@ -33,16 +37,34 @@ export function Editor({
 		[translations, setTranslations] = useState(
 			initial.questions.some((x) => !!x.text.ja) || !!initial.title.ja,
 		);
-	const written = useRef(new Map<string, string[]>());
+	const written = useRef(new Map<string, FreeTextGrading>());
+	function changeMode(i: number, q: Question, ai: boolean) {
+		const answers = q.acceptedAnswers ?? [];
+		updateQ(i, {
+			gradingMode: ai ? "ai" : "exact",
+			acceptedAnswers: ai
+				? answers.filter((value) => value.trim())
+				: answers.length
+					? answers
+					: [""],
+		});
+	}
 	const choices = useRef(new Map<string, Question>());
 	function changeType(i: number, q: Question, type: string) {
-		if (q.type === "freeText") written.current.set(q.id, q.acceptedAnswers ?? []);
-		else if (q.type !== "trueFalse") choices.current.set(q.id, q);
+		if (q.type === "freeText") {
+			const { gradingMode, referenceAnswer, gradingCriteria, acceptedAnswers } = q;
+			written.current.set(q.id, {
+				gradingMode,
+				referenceAnswer,
+				gradingCriteria,
+				acceptedAnswers,
+			});
+		} else if (q.type !== "trueFalse") choices.current.set(q.id, q);
 		if (type === "freeText") {
 			updateQ(i, {
 				type,
 				options: [],
-				acceptedAnswers: written.current.get(q.id) ?? [""],
+				...(written.current.get(q.id) ?? { gradingMode: "exact", acceptedAnswers: [""] }),
 				correctIndex: undefined,
 				correctIndices: undefined,
 			});
@@ -53,6 +75,9 @@ export function Editor({
 				type,
 				options: trueFalseOptions,
 				acceptedAnswers: undefined,
+				gradingMode: undefined,
+				referenceAnswer: undefined,
+				gradingCriteria: undefined,
 				correctIndex: 0,
 				correctIndices: undefined,
 			});
@@ -67,6 +92,9 @@ export function Editor({
 						type,
 						options: source.options,
 						acceptedAnswers: undefined,
+						gradingMode: undefined,
+						referenceAnswer: undefined,
+						gradingCriteria: undefined,
 						correctIndex: undefined,
 						correctIndices: correct,
 					}
@@ -74,6 +102,9 @@ export function Editor({
 						type: "multipleChoice",
 						options: source.options,
 						acceptedAnswers: undefined,
+						gradingMode: undefined,
+						referenceAnswer: undefined,
+						gradingCriteria: undefined,
 						correctIndex: correct[0] ?? 0,
 						correctIndices: undefined,
 					},
@@ -87,10 +118,26 @@ export function Editor({
 	}
 	async function save(e: FormEvent) {
 		e.preventDefault();
+		const missing = quiz.questions.findIndex(
+			(q) =>
+				q.gradingMode === "ai" &&
+				!validWrittenText(q.referenceAnswer ?? "", maxReferenceLength),
+		);
+		if (missing >= 0) {
+			setError(
+				t(
+					`Question ${missing + 1} needs a reference answer.`,
+					`問題${missing + 1}の模範解答を入力してください。`,
+				),
+			);
+			return;
+		}
 		const empty = quiz.questions.findIndex(
 			(q) =>
 				q.type === "freeText" &&
-				(!q.acceptedAnswers?.length || !q.acceptedAnswers.every(validAnswerText)),
+				(q.gradingMode === "ai"
+					? q.acceptedAnswers?.some((a) => a.trim() && !validAnswerText(a))
+					: !q.acceptedAnswers?.length || !q.acceptedAnswers.every(validAnswerText)),
 		);
 		if (empty >= 0) {
 			setError(
@@ -117,7 +164,22 @@ export function Editor({
 		setBusy(true);
 		setError("");
 		try {
-			await api(id ? "/quizzes/" + id : "/quizzes", id ? "PUT" : "POST", quiz);
+			await api(id ? "/quizzes/" + id : "/quizzes", id ? "PUT" : "POST", {
+				...quiz,
+				questions: quiz.questions.map((q) => {
+					if (q.type !== "freeText") return q;
+					// Keep hidden AI fields in the editor draft only.
+					if (q.gradingMode !== "ai") {
+						const { referenceAnswer: _, gradingCriteria: __, ...exact } = q;
+						return exact;
+					}
+					return {
+						...q,
+						gradingCriteria: q.gradingCriteria?.trim() ? q.gradingCriteria : undefined,
+						acceptedAnswers: q.acceptedAnswers?.filter((value) => value.trim()),
+					};
+				}),
+			});
 			onSaved();
 		} catch (e) {
 			setError(msg(e));
@@ -360,6 +422,50 @@ export function Editor({
 					)}
 					{q.type === "freeText" ? (
 						<div className="stack">
+							<label>
+								{t("Grading mode", "採点方式")}
+								<select
+									value={q.gradingMode ?? "exact"}
+									onChange={(e) => changeMode(i, q, e.target.value === "ai")}
+								>
+									<option value="exact">{t("Exact Match", "完全一致")}</option>
+									<option value="ai">{t("AI-Assisted Grading", "AI採点")}</option>
+								</select>
+							</label>
+							{q.gradingMode === "ai" && (
+								<>
+									<GradingNotice t={t} />
+									<label>
+										{t("Reference answer (required)", "模範解答（必須）")}
+										<textarea
+											required
+											rows={3}
+											maxLength={maxReferenceLength}
+											value={q.referenceAnswer ?? ""}
+											onChange={(e) =>
+												updateQ(i, { referenceAnswer: e.target.value })
+											}
+										/>
+									</label>
+									<label>
+										{t("Grading criteria (optional)", "採点基準（任意）")}
+										<textarea
+											rows={3}
+											maxLength={maxCriteriaLength}
+											value={q.gradingCriteria ?? ""}
+											onChange={(e) =>
+												updateQ(i, { gradingCriteria: e.target.value })
+											}
+										/>
+									</label>
+									<strong>
+										{t(
+											"Accepted answers for exact matching (optional)",
+											"完全一致で正解とする解答（任意）",
+										)}
+									</strong>
+								</>
+							)}
 							<p className="muted">
 								{t(
 									"Enter each accepted answer in English or Japanese in a separate field.",
@@ -371,7 +477,7 @@ export function Editor({
 									<label className="option-fields">
 										{t("Accepted answer", "正解")} {j + 1}
 										<input
-											required
+											required={q.gradingMode !== "ai"}
 											maxLength={maxAnswerLength}
 											value={value}
 											onChange={(e) =>
@@ -386,7 +492,10 @@ export function Editor({
 									<button
 										type="button"
 										className="text-button danger"
-										disabled={q.acceptedAnswers?.length === 1}
+										disabled={
+											q.gradingMode !== "ai" &&
+											q.acceptedAnswers?.length === 1
+										}
 										onClick={() =>
 											updateQ(i, {
 												acceptedAnswers: q.acceptedAnswers?.filter(

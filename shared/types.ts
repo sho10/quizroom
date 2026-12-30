@@ -9,27 +9,36 @@ export const questionTypes = [
 	"multipleSelection",
 	"freeText",
 ] as const;
+export const gradingModes = ["exact", "ai"] as const;
+export const maxReferenceLength = 1000;
+export const maxCriteriaLength = 2000;
 export const maxAnswerLength = 200;
 export const maxAcceptedAnswers = 10;
 export type Submission = number | number[] | string;
 export function validAnswerText(value: string) {
+	return validWrittenText(value, maxAnswerLength);
+}
+export function validWrittenText(value: string, limit: number) {
 	return (
-		value.length <= maxAnswerLength &&
-		value.trim().length > 0 &&
-		!/[\u0000\uD800-\uDFFF]/u.test(value)
+		value.length <= limit && value.trim().length > 0 && !/[\u0000\uD800-\uDFFF]/u.test(value)
 	);
 }
 export const trueFalseOptions = [
 	{ en: "True", ja: "正しい" },
 	{ en: "False", ja: "誤り" },
 ];
-export interface Question {
+export interface FreeTextGrading {
+	gradingMode?: (typeof gradingModes)[number];
+	referenceAnswer?: string;
+	gradingCriteria?: string;
+	acceptedAnswers?: string[];
+}
+export interface Question extends FreeTextGrading {
 	// Older quizzes and room snapshots omit the type.
 	type?: (typeof questionTypes)[number];
 	id: string;
 	text: LocalText;
 	options: LocalText[];
-	acceptedAnswers?: string[];
 	correctIndex?: number;
 	correctIndices?: number[];
 	seconds: number;
@@ -40,6 +49,9 @@ export interface QuizInput {
 	title: LocalText;
 	branding: { name: string; accent: string; logo?: string };
 	questions: Question[];
+}
+export function hasAiGrading(quiz: QuizInput) {
+	return quiz.questions.some((q) => q.type === "freeText" && q.gradingMode === "ai");
 }
 export interface Quiz extends QuizInput {
 	id: string;
@@ -65,7 +77,7 @@ export interface RoomView {
 	deadline: number | null;
 	players: PlayerScore[];
 	answeredCount: number;
-	question?: Omit<Question, "correctIndex" | "correctIndices" | "acceptedAnswers">;
+	question?: Omit<Question, "correctIndex" | "correctIndices" | keyof FreeTextGrading>;
 	correctIndex?: number;
 	correctIndices?: number[];
 	textReveal?: { acceptedAnswers: string[]; correct: number; incorrect: number };

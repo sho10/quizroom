@@ -20,6 +20,16 @@ export function accentText(hex: string) {
 	const luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 	return luminance > 0.179 ? "#111827" : "#ffffff";
 }
+export function GradingNotice({ t }: { t: T }) {
+	return (
+		<p className="muted">
+			{t(
+				"AI-assisted grading is not available yet. You can save this quiz. Switch all AI-assisted questions to Exact Match to host it.",
+				"AI採点はまだ利用できません。クイズは保存できます。開催するには、AI採点の問題をすべて完全一致に変更してください。",
+			)}
+		</p>
+	);
+}
 export function TextReveal({ room, t }: { room: RoomView; t: T }) {
 	const result = room.textReveal;
 	if (!result) return null;

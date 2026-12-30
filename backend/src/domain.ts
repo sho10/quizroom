@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, randomInt, timingSafeEqual } from "node:crypto";
-import { validAnswerText, type Submission } from "../../shared/types.js";
+import { hasAiGrading, validAnswerText, type Submission } from "../../shared/types.js";
 import type {
 	Analytics,
 	HostAction,
@@ -54,7 +54,15 @@ export function equal(a: string, b: string) {
 	const y = Buffer.from(b);
 	return x.length === y.length && timingSafeEqual(x, y);
 }
+function assertLaunchable(quiz: QuizInput) {
+	if (hasAiGrading(quiz))
+		throw new DomainError(
+			"AI-assisted grading is not available yet. Switch all AI-assisted questions to Exact Match before hosting.",
+			409,
+		);
+}
 export function newRoom(code: string, quiz: QuizInput, now = Date.now()): Room {
+	assertLaunchable(quiz);
 	return {
 		code,
 		quiz: structuredClone(quiz),
@@ -104,6 +112,7 @@ export function hostAction(room: Room, action: HostAction, expectedVersion: numb
 	if (room.version !== expectedVersion)
 		throw new DomainError("The room changed. Wait for the updated view and try again.", 409);
 	if (action === "start" && room.phase === "lobby") {
+		assertLaunchable(room.quiz);
 		if (!room.players.length) throw new DomainError("At least one participant must join.", 409);
 		openQuestion(room, 0, now);
 	} else if (action === "close" && room.phase === "question") {

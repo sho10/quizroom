@@ -235,3 +235,87 @@ test("Free Text uses exact NFC matches, preserves raw input and enforces submiss
 		submitAnswer(single.room, single.alice.id, quiz.questions[0].id, "1", 2000),
 	);
 });
+
+test("Free Text defaults to exact and validates grading configuration by type", () => {
+	const parse = (patch: object) =>
+		quizSchema.safeParse({ ...quiz, questions: [{ ...free, ...patch }] });
+	const old = quizSchema.parse({ ...quiz, questions: [free] });
+	assert.equal(old.questions[0].gradingMode, "exact");
+	assert.ok(parse({ gradingMode: "exact" }).success);
+	assert.equal(parse({ gradingMode: "exact", acceptedAnswers: [] }).success, false);
+	assert.equal(parse({ gradingMode: "other" }).success, false);
+	assert.equal(parse({ gradingMode: "exact", referenceAnswer: "hidden" }).success, false);
+	assert.equal(parse({ gradingCriteria: "hidden" }).success, false);
+	const ai = { gradingMode: "ai", referenceAnswer: "カフェ", acceptedAnswers: undefined };
+	assert.ok(parse(ai).success);
+	assert.ok(parse({ ...ai, acceptedAnswers: [] }).success);
+	assert.ok(
+		parse({
+			...ai,
+			referenceAnswer: "a".repeat(1000),
+			gradingCriteria: "基".repeat(2000),
+			acceptedAnswers: ["Cafe"],
+		}).success,
+	);
+	for (const patch of [
+		{ referenceAnswer: undefined },
+		{ referenceAnswer: "　" },
+		{ referenceAnswer: "a".repeat(1001) },
+		{ gradingCriteria: "x".repeat(2001) },
+		{ gradingCriteria: 42 },
+		{ acceptedAnswers: [""] },
+		{ acceptedAnswers: Array(11).fill("a") },
+	]) {
+		assert.equal(parse({ ...ai, ...patch }).success, false);
+	}
+	const tf = {
+		...quiz.questions[0],
+		type: "trueFalse",
+		options: [{ en: "True" }, { en: "False" }],
+	};
+	for (const q of [quiz.questions[0], tf, multi]) {
+		assert.ok(quizSchema.safeParse({ ...quiz, questions: [q] }).success);
+		for (const patch of [
+			ai,
+			{ gradingMode: "exact" },
+			{ gradingCriteria: "criteria" },
+			{ referenceAnswer: "answer" },
+			{ acceptedAnswers: [] },
+		]) {
+			assert.equal(
+				quizSchema.safeParse({ ...quiz, questions: [{ ...q, ...patch }] }).success,
+				false,
+			);
+		}
+	}
+});
+test("AI configuration blocks launch and stays out of pre-reveal projections", () => {
+	const ai = {
+		...free,
+		gradingMode: "ai" as const,
+		referenceAnswer: "private reference",
+		gradingCriteria: "private criteria",
+		acceptedAnswers: ["private alias"],
+	};
+	assert.throws(
+		() => newRoom("ABCD23", { ...quiz, questions: [multi, ai] }),
+		/AI-assisted grading/,
+	);
+	const lobby = newRoom("ABCD23", quiz);
+	addPlayer(lobby, "Alice");
+	lobby.quiz.questions.push(ai);
+	assert.throws(() => hostAction(lobby, "start", lobby.version, 1000), /AI-assisted grading/);
+	assert.equal(lobby.phase, "lobby");
+	// Exercise the projection independently of the launch guard.
+	const { room, alice } = start();
+	room.quiz.questions[0] = ai;
+	for (const phase of ["question", "closed"] as const) {
+		room.phase = phase;
+		for (const id of [undefined, alice.id]) {
+			assert.doesNotMatch(
+				JSON.stringify(view(room, id)),
+				/gradingMode|referenceAnswer|gradingCriteria|acceptedAnswers|private/,
+			);
+		}
+	}
+});

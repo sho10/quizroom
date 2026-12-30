@@ -2,6 +2,10 @@ import { z } from "zod";
 import {
 	validAnswerText,
 	maxAcceptedAnswers,
+	validWrittenText,
+	gradingModes,
+	maxReferenceLength,
+	maxCriteriaLength,
 	questionTypes,
 	trueFalseOptions,
 } from "../../shared/types.js";
@@ -40,7 +44,24 @@ export const quizSchema = z
 						type: z.enum(questionTypes).default("multipleChoice"),
 						text: text(500),
 						options: z.array(text(200)).max(6).default([]),
-						acceptedAnswers: z.array(written).min(1).max(maxAcceptedAnswers).optional(),
+						gradingMode: z.enum(gradingModes).optional(),
+						referenceAnswer: z
+							.string()
+							.refine(
+								(value) => validWrittenText(value, maxReferenceLength),
+								"Invalid reference answer",
+							)
+							.optional(),
+						gradingCriteria: z
+							.string()
+							.max(maxCriteriaLength)
+							.refine(
+								(value) =>
+									!value.trim() || validWrittenText(value, maxCriteriaLength),
+								"Invalid grading criteria",
+							)
+							.optional(),
+						acceptedAnswers: z.array(written).max(maxAcceptedAnswers).optional(),
 						correctIndex: index.optional(),
 						correctIndices: indices.optional(),
 						seconds: z.number().int().min(5).max(180),
@@ -49,14 +70,28 @@ export const quizSchema = z
 					})
 					.strict()
 					.refine((q) => {
+						if (q.type !== "freeText")
+							return (
+								q.gradingMode === undefined &&
+								q.referenceAnswer === undefined &&
+								q.gradingCriteria === undefined &&
+								q.acceptedAnswers === undefined
+							);
+						if (q.gradingMode === "ai") return q.referenceAnswer !== undefined;
+						return (
+							q.referenceAnswer === undefined &&
+							q.gradingCriteria === undefined &&
+							!!q.acceptedAnswers?.length
+						);
+					}, "Free Text requires accepted answers for Exact Match or a reference answer for AI-Assisted Grading")
+					.refine((q) => {
 						if (q.type === "freeText")
 							return (
-								!!q.acceptedAnswers &&
 								!q.options.length &&
 								q.correctIndex === undefined &&
 								q.correctIndices === undefined
 							);
-						if (q.acceptedAnswers || q.options.length < 2) return false;
+						if (q.options.length < 2) return false;
 						return q.type === "multipleSelection"
 							? q.correctIndex === undefined &&
 									!!q.correctIndices &&
@@ -77,11 +112,13 @@ export const quizSchema = z
 								)),
 						"True/False options must be True followed by False",
 					)
-					.transform((q) =>
-						q.type === "trueFalse"
-							? { ...q, options: structuredClone(trueFalseOptions) }
-							: q,
-					),
+					.transform((q) => {
+						if (q.type === "freeText")
+							return { ...q, gradingMode: q.gradingMode ?? ("exact" as const) };
+						if (q.type === "trueFalse")
+							return { ...q, options: structuredClone(trueFalseOptions) };
+						return q;
+					}),
 			)
 			.min(1)
 			.max(40),

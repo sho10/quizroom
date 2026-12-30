@@ -1,8 +1,9 @@
 import { useState, useEffect, type CSSProperties } from "react";
+import { hasAiGrading } from "../../shared/types.js";
 import type { Quiz, QuizInput, RoomSummary, Language } from "../../shared/types.js";
 import { api } from "./api";
 import { demoQuiz } from "./demo";
-import { Button, ErrorBox, localized, msg, phaseLabel, type T } from "./ui";
+import { GradingNotice, Button, ErrorBox, localized, msg, phaseLabel, type T } from "./ui";
 export function Library({
 	t,
 	lang,
@@ -113,9 +114,10 @@ export function Library({
 									{t("Updated", "更新")}{" "}
 									{new Date(q.updatedAt).toLocaleDateString(lang)}
 								</p>
+								{hasAiGrading(q) && <GradingNotice t={t} />}
 								<div className="actions">
 									<Button
-										disabled={actionBusy}
+										disabled={actionBusy || hasAiGrading(q)}
 										onClick={() =>
 											void act(async () => {
 												onHost(

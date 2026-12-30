@@ -47,6 +47,53 @@ test(
 		const login = await http("/host/login", "POST", { key: "test-host-key" });
 		assert.equal(login.status, 200);
 		cookie = login.headers.get("set-cookie")!.split(";")[0];
+		const aiQuestion = {
+			...free,
+			gradingMode: "ai",
+			referenceAnswer: "Coffee shop",
+			acceptedAnswers: undefined,
+		};
+		const draft = await http(
+			"/quizzes",
+			"POST",
+			{ ...quiz, questions: [multi, aiQuestion] },
+			true,
+		);
+		assert.equal(draft.status, 201);
+		const draftQuiz: Quiz = await draft.json();
+		const configured = {
+			...aiQuestion,
+			referenceAnswer: "カフェ",
+			gradingCriteria: "Accept equivalent descriptions",
+			acceptedAnswers: ["Cafe"],
+		};
+		const update = await http(
+			"/quizzes/" + draftQuiz.id,
+			"PUT",
+			{ ...quiz, questions: [multi, configured] },
+			true,
+		);
+		assert.equal(update.status, 200);
+		const saved: Quiz = await (
+			await http("/quizzes/" + draftQuiz.id, "GET", undefined, true)
+		).json();
+		assert.deepEqual(saved.questions[1], configured);
+		const duplicate = await http(
+			"/quizzes",
+			"POST",
+			{ title: { en: "Copy" }, branding: saved.branding, questions: saved.questions },
+			true,
+		);
+		assert.equal(duplicate.status, 201);
+		const copy: Quiz = await duplicate.json();
+		assert.notEqual(copy.id, saved.id);
+		assert.deepEqual(copy.questions, saved.questions);
+		for (const quizId of [saved.id, copy.id]) {
+			const blocked = await http("/rooms", "POST", { quizId }, true);
+			assert.equal(blocked.status, 409);
+			assert.match(await blocked.text(), /AI-assisted grading/);
+		}
+		assert.equal(memory.rooms.size, 0);
 		const created = await http(
 			"/quizzes",
 			"POST",

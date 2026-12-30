@@ -150,7 +150,22 @@ stateDiagram-v2
     Finished --> [*]
 ```
 
-For **Free Text**, enter 1–10 accepted answers, one per field. Each answer and
+**Free Text** has two grading modes.
+
+- **Exact Match** is the default for new and existing questions. Enter 1–10
+  accepted answers, one per field.
+- **AI-Assisted Grading** is configuration only. It is not operational. Enter
+  a required reference answer (up to 1,000 UTF-16 code units), optional grading
+  criteria (up to 2,000) and up to 10 optional answers for future exact matching
+  before semantic evaluation. Hosts can save, edit and duplicate these quizzes.
+  Quizroom blocks hosting until every AI-assisted question is switched to
+  Exact Match and has an accepted answer. No AI requests are made.
+
+Switching modes keeps the reference and criteria in the current editor draft.
+Saving in Exact Match mode omits those fields. The following gameplay details
+apply to Exact Match.
+
+Each accepted answer and
 submission is limited to 200 UTF-16 code units, including surrounding spaces.
 Players type an answer and press **Submit Answer**. The first successful
 submission locks the original text and restores it on reconnect.
@@ -191,7 +206,12 @@ cells.
 
 ### Free Text data format
 
-Save a question with `type: "freeText"`, `options: []` and
+Only Free Text supports `gradingMode`. Omission means `"exact"` for older
+quizzes. In `"ai"` mode, supply `referenceAnswer` and optionally
+`gradingCriteria` and `acceptedAnswers`. Grading settings stay in the host
+quiz data. Guest and presentation snapshots exclude the settings before reveal.
+
+For Exact Match, save a question with `type: "freeText"`, `options: []` and
 `acceptedAnswers: ["Tokyo", "東京"]`. Omit both correct index fields. The
 existing Socket.IO `answer` event accepts a string in `option`, for example
 `{"questionId":"550e8400-e29b-41d4-a716-446655440003","option":"東京"}`. Only

@@ -24,12 +24,31 @@ test(
 			process.env.SCHEMA_PATH ??= "../db/schema.sql";
 			const store = new PostgresStore(pool);
 			await store.init();
+			const draft = await store.saveQuiz({
+				...quiz,
+				questions: [{ ...free, gradingMode: "ai", referenceAnswer: "Cafe" }],
+			});
+			const configured = {
+				...free,
+				gradingMode: "ai" as const,
+				referenceAnswer: "カフェ",
+				gradingCriteria: "A place serving coffee",
+			};
+			await store.saveQuiz({ ...quiz, questions: [configured] }, draft.id);
+			const reloaded = await new PostgresStore(pool).getQuiz(draft.id);
+			assert.deepEqual(reloaded.questions, [configured]);
+			const duplicate = await store.saveQuiz({ ...quiz, questions: reloaded.questions });
+			assert.deepEqual((await new PostgresStore(pool).getQuiz(duplicate.id)).questions, [
+				configured,
+			]);
+			await assert.rejects(store.createRoom(reloaded), /AI-assisted grading/);
 			const created = await store.saveQuiz({ ...quiz, questions: [multi, free] });
 			const edited = { ...multi, correctIndices: [1, 2] };
 			const written = { ...free, acceptedAnswers: ["カフェ", "Cafe"] };
 			await store.saveQuiz({ ...quiz, questions: [edited, written] }, created.id);
 			const saved = await new PostgresStore(pool).getQuiz(created.id);
 			assert.deepEqual(saved.questions, [edited, written]);
+			assert.equal(saved.questions[1].gradingMode, undefined);
 			const session = await store.createRoom(saved);
 			const guest = await store.mutate(session.code, (r) => addPlayer(r, "Carol"));
 			await store.mutate(session.code, (r) => hostAction(r, "start", r.version, 1000));
