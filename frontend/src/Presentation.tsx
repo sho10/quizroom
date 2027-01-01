@@ -142,6 +142,13 @@ export function Presentation({
 									</div>
 								)}
 								<h1>{localized(q.text, lang)}</h1>
+								{q?.image && (
+									<img
+										className="question-image"
+										src={q.image}
+										alt={t("Question image", "問題の画像")}
+									/>
+								)}
 								{q.type === "multipleSelection" && (
 									<strong>
 										{t(

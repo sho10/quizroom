@@ -232,6 +232,7 @@ export function view(room: Room, playerId?: string, now = Date.now()): RoomView 
 					id: current.id,
 					type: current.type ?? "multipleChoice",
 					text: current.text,
+					...(current.image && { image: current.image }),
 					options: current.options,
 					seconds: current.seconds,
 					points: current.points,

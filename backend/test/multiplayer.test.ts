@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { io as client, type Socket } from "socket.io-client";
 import { createApp } from "../src/app.js";
 import { MemoryStore } from "./memory-store.js";
-import { quiz, multi, free } from "./fixture.js";
+import { quiz, multi, free, syntheticImage } from "./fixture.js";
 import type { Ack, RoomView, Quiz, GuestIdentity } from "../../shared/types.js";
 
 test(
@@ -47,6 +47,48 @@ test(
 		const login = await http("/host/login", "POST", { key: "test-host-key" });
 		assert.equal(login.status, 200);
 		cookie = login.headers.get("set-cookie")!.split(";")[0];
+		const image = await syntheticImage("png");
+		const future = await syntheticImage("jpeg");
+		const upload = (image: string) =>
+			http("/quizzes", "POST", { ...quiz, questions: [{ ...free, image }] }, true);
+		// Pad the synthetic JPEG with valid comment segments to the exact upload limit.
+		const jpeg = Buffer.from(future.split(",")[1], "base64");
+		const parts = [jpeg.subarray(0, 2)];
+		for (let remaining = 512000 - jpeg.length; remaining > 0; ) {
+			const segment = Buffer.alloc(Math.min(64000, remaining), 32);
+			segment.writeUInt16BE(0xfffe);
+			segment.writeUInt16BE(segment.length - 2, 2);
+			parts.push(segment);
+			remaining -= segment.length;
+		}
+		const boundary = await upload(
+			"data:image/jpeg;base64," +
+				Buffer.concat([...parts, jpeg.subarray(2)]).toString("base64"),
+		);
+		assert.equal(boundary.status, 201);
+		await boundary.arrayBuffer();
+		for (const invalid of [
+			"data:image/jpeg;base64," +
+				Buffer.from([255, 216, 255, 0, 255, 217]).toString("base64"),
+			"https://example.invalid/file.png",
+			"data:image/svg+xml;base64,PHN2Zy8+",
+			"data:image/webp;base64,AAAA",
+			image.replace("png", "jpeg"),
+			image.slice(0, -12),
+			future.slice(0, -10),
+			image + "=",
+			"data:image/png;base64," + Buffer.from("<svg/>").toString("base64"),
+		]) {
+			const response = await upload(invalid);
+			assert.equal(response.status, 400);
+			assert.match(await response.text(), /PNG or JPEG/);
+		}
+		const oversized = await upload(
+			"data:image/jpeg;base64," + Buffer.alloc(512001).toString("base64"),
+		);
+		assert.equal(oversized.status, 400);
+		assert.match(await oversized.text(), /500 KiB/);
+		assert.equal((await upload("a".repeat(4 * 1024 * 1024))).status, 413);
 		const aiQuestion = {
 			...free,
 			gradingMode: "ai",
@@ -63,6 +105,7 @@ test(
 		const draftQuiz: Quiz = await draft.json();
 		const configured = {
 			...aiQuestion,
+			image,
 			referenceAnswer: "カフェ",
 			gradingCriteria: "Accept equivalent descriptions",
 			acceptedAnswers: ["Cafe"],
@@ -105,6 +148,7 @@ test(
 		assert.equal(q.questions[0].type, "multipleChoice");
 		const second = {
 			...quiz.questions[1],
+			image: future,
 			type: "trueFalse",
 			text: { en: "3 + 3 = 7" },
 			options: [{ en: "True" }, { en: "False" }],
@@ -117,7 +161,7 @@ test(
 			{
 				...quiz,
 				questions: [
-					quiz.questions[0],
+					{ ...quiz.questions[0], image },
 					second,
 					{ ...multi, seconds: 30, speedBonus: 0 },
 					{
@@ -180,6 +224,7 @@ test(
 			state(p2, (v) => v.phase === "lobby"),
 		]);
 		assert.equal(lobby.players.length, 2);
+		assert.ok(!JSON.stringify(screenLobby).includes(image));
 		assert.equal(screenLobby.players.length, 2);
 		assert.equal(
 			(await emit(screen, "host:action", { action: "start", version: lobby.version })).ok,
@@ -196,6 +241,10 @@ test(
 			true,
 		);
 		const [first] = await Promise.all([active1, hostActive]);
+		for (const live of [first, await hostActive]) {
+			assert.equal(live.question?.image, image);
+			assert.ok(!JSON.stringify(live).includes(future));
+		}
 		assert.equal(first.correctIndex, undefined);
 		assert.equal(
 			(await emit(screen, "answer", { questionId: first.question!.id, option: 1 })).ok,
@@ -230,6 +279,8 @@ test(
 			assert.equal(snapshot.me, undefined);
 			assert.equal(snapshot.correctIndex, undefined);
 			assert.ok(snapshot.question);
+			assert.equal(snapshot.question.image, image);
+			assert.ok(!JSON.stringify(snapshot).includes(future));
 			assert.ok(!("correctIndex" in snapshot.question));
 			assert.equal(snapshot.distribution, undefined);
 			assert.deepEqual(
@@ -255,6 +306,10 @@ test(
 		assert.equal((await reveal).correctIndex, 1);
 		hostState = await hostReveal;
 		const result = await projectedReveal;
+		for (const live of [result, hostState, await reveal]) {
+			assert.equal(live.question?.image, image);
+			assert.ok(!JSON.stringify(live).includes(future));
+		}
 		assert.equal(result.correctIndex, 1);
 		assert.deepEqual(result.distribution, [1, 1]);
 		assert.ok(result.players[0].score >= 1000);

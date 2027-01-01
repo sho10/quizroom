@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import type { QuizInput } from "../../shared/types.js";
 export const quiz: QuizInput = {
 	title: { en: "Test quiz", ja: "テスト" },
@@ -45,3 +46,12 @@ export const free: QuizInput["questions"][number] = {
 	points: 1000,
 	speedBonus: 500,
 };
+
+export async function syntheticImage(format: "png" | "jpeg") {
+	const bytes = await sharp({
+		create: { width: 3, height: 2, channels: 3, background: "#225599" },
+	})
+		.toFormat(format)
+		.toBuffer();
+	return "data:image/" + format + ";base64," + bytes.toString("base64");
+}

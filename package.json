@@ -9,7 +9,7 @@
 	"scripts": {
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
-		"test": "npm run test -w backend",
+		"test": "npm run test -w backend && npm run test -w frontend",
 		"build": "npm run build -w backend && npm run build -w frontend",
 		"start": "node backend/dist/backend/src/server.js",
 		"dev:backend": "node --import tsx --watch backend/src/server.ts",

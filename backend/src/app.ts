@@ -52,7 +52,8 @@ function publicError(error: unknown) {
 export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 	const app = express();
 	app.disable("x-powered-by");
-	app.use(express.json({ limit: "512kb" }));
+	const defaultJson = express.json({ limit: "512kb" });
+	const quizJson = express.json({ limit: "4mb" });
 	app.use((_req, res, next) => {
 		res.setHeader("X-Content-Type-Options", "nosniff");
 		res.setHeader("Referrer-Policy", "no-referrer");
@@ -107,7 +108,7 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 	app.get("/api/host/session", (req, res) => {
 		res.json({ authenticated: hasHost(req) });
 	});
-	app.post("/api/host/login", async (req, res) => {
+	app.post("/api/host/login", defaultJson, async (req, res) => {
 		await limiter.check("host:" + req.ip, 10, 60);
 		const key = z
 			.object({ key: z.string().min(1).max(256) })
@@ -128,11 +129,13 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 	app.get("/api/quizzes/:id", requireHost, async (req, res) => {
 		res.json(await store.getQuiz(uuid.parse(req.params.id)));
 	});
-	app.post("/api/quizzes", requireHost, async (req, res) => {
-		res.status(201).json(await store.saveQuiz(quizSchema.parse(req.body)));
+	app.post("/api/quizzes", requireHost, quizJson, async (req, res) => {
+		res.status(201).json(await store.saveQuiz(await quizSchema.parseAsync(req.body)));
 	});
-	app.put("/api/quizzes/:id", requireHost, async (req, res) => {
-		res.json(await store.saveQuiz(quizSchema.parse(req.body), uuid.parse(req.params.id)));
+	app.put("/api/quizzes/:id", requireHost, quizJson, async (req, res) => {
+		res.json(
+			await store.saveQuiz(await quizSchema.parseAsync(req.body), uuid.parse(req.params.id)),
+		);
 	});
 	app.delete("/api/quizzes/:id", requireHost, async (req, res) => {
 		await store.deleteQuiz(uuid.parse(req.params.id));
@@ -141,13 +144,13 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 	app.get("/api/rooms", requireHost, async (_req, res) => {
 		res.json(await store.listRooms());
 	});
-	app.post("/api/rooms", requireHost, async (req, res) => {
+	app.post("/api/rooms", requireHost, defaultJson, async (req, res) => {
 		const { quizId } = z.object({ quizId: uuid }).strict().parse(req.body);
 		const { id: _, updatedAt: __, ...quiz } = await store.getQuiz(quizId);
 		const room = await store.createRoom(quiz);
 		res.status(201).json({ code: room.code });
 	});
-	app.post("/api/rooms/:code/join", async (req, res) => {
+	app.post("/api/rooms/:code/join", defaultJson, async (req, res) => {
 		await limiter.check("join:" + req.ip, 60, 60);
 		const code = codeSchema.parse(req.params.code);
 		const { name } = guestSchema.parse(req.body);
@@ -176,6 +179,8 @@ export function createApp(store: Store, limiter: RateLimiter, config: Config) {
 	}
 	app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 		const failure = publicError(error);
+		if (failure.status === 413 && _req.path.startsWith("/api/quizzes"))
+			failure.error = "Quiz JSON must be at most 4 MiB.";
 		res.status(failure.status).json({ error: failure.error });
 	});
 

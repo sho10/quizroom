@@ -29,6 +29,19 @@ Built with React, TypeScript, Node.js, Express, Socket.IO, PostgreSQL and Redis.
 - Docker Compose, shared TypeScript contracts, tests, pinned direct
   dependencies, npm lockfile, Prettier and GitHub Actions.
 
+## Question images
+
+Each question type supports one optional local PNG or JPEG. Choose a file in
+the editor to preview it, replace it or remove it. The limit is 500 KiB
+(512,000 bytes) and 16 megapixels per image. The complete quiz JSON, including
+base64 encoding and branding, must fit within 4 MiB. URLs and SVG are rejected.
+
+Images are stored inline in PostgreSQL JSONB with the quiz and copied into
+duplicates and live session snapshots. Editing a quiz leaves existing sessions
+unchanged. Only the current question image is sent to live screens, through
+answer reveal. Uploaded files retain their metadata, so remove sensitive metadata
+before uploading. Existing quizzes without images need no migration.
+
 ## Quick start
 
 Requirements: Docker with Compose v2. From the repository root:

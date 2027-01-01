@@ -7,3 +7,5 @@
 *.log
 test-results
 playwright-report
+
+.local-test-images/

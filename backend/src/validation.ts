@@ -1,3 +1,4 @@
+import { questionImage } from "./question-image.js";
 import { z } from "zod";
 import {
 	validAnswerText,
@@ -43,6 +44,7 @@ export const quizSchema = z
 						id: z.string().uuid(),
 						type: z.enum(questionTypes).default("multipleChoice"),
 						text: text(500),
+						image: questionImage.optional(),
 						options: z.array(text(200)).max(6).default([]),
 						gradingMode: z.enum(gradingModes).optional(),
 						referenceAnswer: z

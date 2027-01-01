@@ -350,6 +350,13 @@ export function Live({
 							</div>
 						)}
 						<h2 className="question-title">{q ? localized(q.text, lang) : ""}</h2>
+						{q?.image && (
+							<img
+								className="question-image"
+								src={q.image}
+								alt={t("Question image", "問題の画像")}
+							/>
+						)}
 						{multi && (
 							<p className="muted">
 								{t(

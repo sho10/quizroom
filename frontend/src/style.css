@@ -1003,3 +1003,11 @@ tr:last-child td {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
+
+.question-image {
+	display: block;
+	margin: 0.6rem auto;
+	max-width: 100%;
+	max-height: min(24dvh, 20rem);
+	object-fit: contain;
+}

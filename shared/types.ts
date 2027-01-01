@@ -33,7 +33,9 @@ export interface FreeTextGrading {
 	gradingCriteria?: string;
 	acceptedAnswers?: string[];
 }
+export const maxQuestionImageBytes = 500 * 1024;
 export interface Question extends FreeTextGrading {
+	image?: string;
 	// Older quizzes and room snapshots omit the type.
 	type?: (typeof questionTypes)[number];
 	id: string;

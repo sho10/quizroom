@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import {
+	maxQuestionImageBytes,
 	maxAcceptedAnswers,
 	maxReferenceLength,
 	maxCriteriaLength,
@@ -14,6 +15,14 @@ import {
 import { api } from "./api";
 import { blankQuestion } from "./demo";
 import { GradingNotice, toggleOption, Button, ErrorBox, msg, letters, type T } from "./ui";
+function readImage(file: File) {
+	return new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result));
+		reader.onerror = reject;
+		reader.readAsDataURL(file);
+	});
+}
 export function Editor({
 	t,
 	initial,
@@ -37,6 +46,38 @@ export function Editor({
 		[translations, setTranslations] = useState(
 			initial.questions.some((x) => !!x.text.ja) || !!initial.title.ja,
 		);
+	const [reading, setReading] = useState(false);
+	async function upload(file: File, id: string) {
+		const invalid = t(
+			"Choose a valid PNG or JPEG up to 500 KiB.",
+			"500 KiB以下の有効なPNGまたはJPEGを選択してください。",
+		);
+		if (file.size > maxQuestionImageBytes || !["image/png", "image/jpeg"].includes(file.type)) {
+			setError(invalid);
+			return;
+		}
+		setReading(true);
+		try {
+			const image = await readImage(file);
+			const signature = file.type === "image/png" ? "iVBORw0KGgo" : "/9j/";
+			if (!image.startsWith("data:" + file.type + ";base64," + signature)) {
+				setError(invalid);
+				return;
+			}
+			const preview = new Image();
+			preview.src = image;
+			await preview.decode();
+			setQuiz((current) => ({
+				...current,
+				questions: current.questions.map((q) => (q.id === id ? { ...q, image } : q)),
+			}));
+			setError("");
+		} catch {
+			setError(invalid);
+		} finally {
+			setReading(false);
+		}
+	}
 	const written = useRef(new Map<string, FreeTextGrading>());
 	function changeMode(i: number, q: Question, ai: boolean) {
 		const answers = q.acceptedAnswers ?? [];
@@ -118,6 +159,7 @@ export function Editor({
 	}
 	async function save(e: FormEvent) {
 		e.preventDefault();
+		if (reading) return;
 		const missing = quiz.questions.findIndex(
 			(q) =>
 				q.gradingMode === "ai" &&
@@ -202,7 +244,7 @@ export function Editor({
 						)}
 					</p>
 				</div>
-				<Button type="submit" disabled={busy}>
+				<Button type="submit" disabled={busy || reading}>
 					{busy ? t("Saving…", "保存中…") : t("Save quiz", "保存する")}
 				</Button>
 			</div>
@@ -295,15 +337,14 @@ export function Editor({
 								);
 								return;
 							}
-							const reader = new FileReader();
-							reader.onload = () => {
-								setQuiz((q) => ({
-									...q,
-									branding: { ...q.branding, logo: String(reader.result) },
-								}));
-								setError("");
-							};
-							reader.readAsDataURL(f);
+							void readImage(f)
+								.then((logo) => {
+									setQuiz((q) => ({ ...q, branding: { ...q.branding, logo } }));
+									setError("");
+								})
+								.catch(() =>
+									setError(t("Cannot read logo.", "ロゴを読み込めません。")),
+								);
 						}}
 					/>
 				</label>
@@ -419,6 +460,38 @@ export function Editor({
 								}
 							/>
 						</label>
+					)}
+					<label>
+						{q.image
+							? t("Replace image", "画像を変更")
+							: t("Question image (optional)", "問題の画像（任意）")}{" "}
+						{t("— PNG/JPEG up to 500 KiB", "（PNG/JPEG、500 KiBまで）")}
+						<input
+							type="file"
+							accept="image/png,image/jpeg"
+							disabled={busy || reading}
+							onChange={(e) => {
+								const file = e.currentTarget.files?.[0];
+								e.currentTarget.value = "";
+								if (file) void upload(file, q.id);
+							}}
+						/>
+					</label>
+					{q.image && (
+						<div>
+							<img
+								className="question-image"
+								src={q.image}
+								alt={t("Question image", "問題の画像")}
+							/>
+							<Button
+								secondary
+								disabled={busy || reading}
+								onClick={() => updateQ(i, { image: undefined })}
+							>
+								{t("Remove image", "画像を削除")}
+							</Button>
+						</div>
 					)}
 					{q.type === "freeText" ? (
 						<div className="stack">
@@ -702,7 +775,7 @@ export function Editor({
 				<Button secondary onClick={onBack}>
 					{t("Cancel", "キャンセル")}
 				</Button>
-				<Button type="submit" disabled={busy}>
+				<Button type="submit" disabled={busy || reading}>
 					{t("Save quiz", "保存する")}
 				</Button>
 			</div>

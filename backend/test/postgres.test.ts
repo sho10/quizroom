@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { PostgresStore } from "../src/store.js";
 import { addPlayer, hostAction, submitAnswer, expire } from "../src/domain.js";
-import { quiz, multi, free } from "./fixture.js";
+import { quiz, multi, free, syntheticImage } from "./fixture.js";
 
 test(
 	"PostgreSQL serializes concurrent writes and preserves sessions across store instances",
@@ -24,6 +24,17 @@ test(
 			process.env.SCHEMA_PATH ??= "../db/schema.sql";
 			const store = new PostgresStore(pool);
 			await store.init();
+			const image = await syntheticImage("jpeg");
+			const original = await store.saveQuiz({ ...quiz, questions: [{ ...multi, image }] });
+			const fresh = new PostgresStore(pool);
+			const questions = (await fresh.getQuiz(original.id)).questions;
+			assert.equal(questions[0].image, image);
+			const copy = await store.saveQuiz({ ...quiz, questions });
+			const snapshot = await store.createRoom(original);
+			await store.saveQuiz({ ...quiz, questions: [multi] }, original.id);
+			assert.equal((await fresh.getQuiz(original.id)).questions[0].image, undefined);
+			assert.equal((await fresh.getQuiz(copy.id)).questions[0].image, image);
+			assert.equal((await fresh.getRoom(snapshot.code)).quiz.questions[0].image, image);
 			const draft = await store.saveQuiz({
 				...quiz,
 				questions: [{ ...free, gradingMode: "ai", referenceAnswer: "Cafe" }],
