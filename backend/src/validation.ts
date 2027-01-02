@@ -26,6 +26,8 @@ const text = (max: number) =>
 export const quizSchema = z
 	.object({
 		title: text(120),
+		shuffleQuestions: z.boolean().default(false),
+		shuffleAnswers: z.boolean().default(false),
 		branding: z
 			.object({
 				name: z.string().trim().max(60),

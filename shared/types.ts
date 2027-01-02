@@ -48,6 +48,8 @@ export interface Question extends FreeTextGrading {
 	speedBonus: number;
 }
 export interface QuizInput {
+	shuffleQuestions?: boolean;
+	shuffleAnswers?: boolean;
 	title: LocalText;
 	branding: { name: string; accent: string; logo?: string };
 	questions: Question[];

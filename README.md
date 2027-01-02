@@ -29,6 +29,25 @@ Built with React, TypeScript, Node.js, Express, Socket.IO, PostgreSQL and Redis.
 - Docker Compose, shared TypeScript contracts, tests, pinned direct
   dependencies, npm lockfile, Prettier and GitHub Actions.
 
+## Randomisation
+
+In **Quiz details**, enable either or both settings independently.
+
+- **Shuffle question order** changes the sequence of questions for each new room.
+- **Shuffle answer options** rearranges Multiple Choice and Multiple Selection
+  options, keeping translations and correct answers together. True/False and
+  Free Text stay unchanged.
+
+Both settings default to off and are copied when duplicating a quiz. Quizroom
+shuffles a copy once when creating a room and stores that order in its PostgreSQL
+session snapshot. Hosts, participants and the presentation screen share the same
+order, including after reconnects or restarts. Scoring, analytics and CSV question
+numbers follow the snapshot. Editing the saved quiz cannot change an existing
+room. Separate rooms can produce the same order by chance.
+
+Older quizzes and sessions without these settings keep their existing order.
+No database migration is required.
+
 ## Question images
 
 Each question type supports one optional local PNG or JPEG. Choose a file in

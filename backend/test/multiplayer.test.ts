@@ -113,7 +113,12 @@ test(
 		const update = await http(
 			"/quizzes/" + draftQuiz.id,
 			"PUT",
-			{ ...quiz, questions: [multi, configured] },
+			{
+				...quiz,
+				shuffleQuestions: true,
+				shuffleAnswers: true,
+				questions: [multi, configured],
+			},
 			true,
 		);
 		assert.equal(update.status, 200);
@@ -124,12 +129,20 @@ test(
 		const duplicate = await http(
 			"/quizzes",
 			"POST",
-			{ title: { en: "Copy" }, branding: saved.branding, questions: saved.questions },
+			{
+				title: { en: "Copy" },
+				branding: saved.branding,
+				questions: saved.questions,
+				shuffleQuestions: saved.shuffleQuestions,
+				shuffleAnswers: saved.shuffleAnswers,
+			},
 			true,
 		);
 		assert.equal(duplicate.status, 201);
 		const copy: Quiz = await duplicate.json();
 		assert.notEqual(copy.id, saved.id);
+		assert.equal(copy.shuffleQuestions, true);
+		assert.equal(copy.shuffleAnswers, true);
 		assert.deepEqual(copy.questions, saved.questions);
 		for (const quizId of [saved.id, copy.id]) {
 			const blocked = await http("/rooms", "POST", { quizId }, true);
@@ -458,6 +471,79 @@ test(
 		assert.match(
 			await (await http("/rooms/" + code + "/export.csv", "GET", undefined, true)).text(),
 			/private response/,
+		);
+		await t.test(
+			"shuffled room shares the stored order across sockets and reconnects",
+			async () => {
+				const savedQuiz: Quiz = await (
+					await http(
+						"/quizzes",
+						"POST",
+						{
+							...quiz,
+							shuffleQuestions: true,
+							shuffleAnswers: true,
+							questions: [...quiz.questions, multi].map((q) => ({
+								...q,
+								seconds: 30,
+							})),
+						},
+						true,
+					)
+				).json();
+				const { code } = await (
+					await http("/rooms", "POST", { quizId: savedQuiz.id }, true)
+				).json();
+				const snapshot = (await memory.getRoom(code)).quiz;
+				const { token } = await (
+					await http("/rooms/" + code + "/join", "POST", { name: "Carol" })
+				).json();
+				const auth = { code, role: "guest", token };
+				const host = connect({ code, role: "host" }, true),
+					guest = connect(auth),
+					presenter = connect({ code, role: "presenter" });
+				const peers = [host, guest, presenter];
+				const [lobby] = await Promise.all(
+					peers.map((s) => state(s, (v) => v.phase === "lobby")),
+				);
+				let version = lobby.version;
+				for (const [i, q] of snapshot.questions.entries()) {
+					const active = peers.map((s) =>
+						state(s, (v) => v.phase === "question" && v.index === i),
+					);
+					assert.ok(
+						(
+							await emit(host, "host:action", {
+								action: i === 0 ? "start" : "next",
+								version,
+							})
+						).ok,
+					);
+					const views = await Promise.all(active);
+					for (const v of views) {
+						assert.equal(v.question?.id, q.id);
+						assert.deepEqual(v.question?.options, q.options);
+						assert.equal(v.correctIndex, undefined);
+						assert.equal(v.correctIndices, undefined);
+					}
+					if (i === 0) {
+						guest.disconnect();
+						peers[1] = connect(auth);
+						const recovered = await state(peers[1], (v) => v.phase === "question");
+						assert.deepEqual(recovered.question, views[0].question);
+					}
+					version = views[0].version;
+					for (const [action, phase] of [
+						["close", "closed"],
+						["reveal", "reveal"],
+					] as const) {
+						const changed = state(host, (v) => v.phase === phase && v.index === i);
+						assert.ok((await emit(host, "host:action", { action, version })).ok);
+						version = (await changed).version;
+					}
+				}
+				assert.deepEqual((await memory.getRoom(code)).quiz, snapshot);
+			},
 		);
 	},
 );

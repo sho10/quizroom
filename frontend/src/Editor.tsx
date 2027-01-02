@@ -38,6 +38,8 @@ export function Editor({
 }) {
 	const [quiz, setQuiz] = useState<QuizInput>(() => ({
 		title: structuredClone(initial.title),
+		shuffleQuestions: initial.shuffleQuestions ?? false,
+		shuffleAnswers: initial.shuffleAnswers ?? false,
 		branding: structuredClone(initial.branding),
 		questions: structuredClone(initial.questions),
 	}));
@@ -285,6 +287,22 @@ export function Editor({
 						/>
 					</label>
 				)}
+				<label className="inline-checkbox">
+					<input
+						type="checkbox"
+						checked={quiz.shuffleQuestions}
+						onChange={(e) => setQuiz({ ...quiz, shuffleQuestions: e.target.checked })}
+					/>
+					{t("Shuffle question order", "問題の順番をシャッフル")}
+				</label>
+				<label className="inline-checkbox">
+					<input
+						type="checkbox"
+						checked={quiz.shuffleAnswers}
+						onChange={(e) => setQuiz({ ...quiz, shuffleAnswers: e.target.checked })}
+					/>
+					{t("Shuffle answer options", "選択肢の順番をシャッフル")}
+				</label>
 				<div className="form-grid">
 					<label>
 						{t("Brand name (optional)", "ブランド名（任意）")}

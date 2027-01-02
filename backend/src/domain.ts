@@ -61,11 +61,40 @@ function assertLaunchable(quiz: QuizInput) {
 			409,
 		);
 }
-export function newRoom(code: string, quiz: QuizInput, now = Date.now()): Room {
+type RandomIndex = (exclusiveMax: number) => number;
+
+// Fisher–Yates on the session's private copy.
+function shuffle<T>(items: T[], pick: RandomIndex) {
+	for (let i = items.length - 1; i > 0; i--) {
+		const j = pick(i + 1);
+		[items[i], items[j]] = [items[j], items[i]];
+	}
+}
+
+export function newRoom(
+	code: string,
+	quiz: QuizInput,
+	now = Date.now(),
+	pick: RandomIndex = randomInt,
+): Room {
 	assertLaunchable(quiz);
+	const snapshot = structuredClone(quiz);
+	if (snapshot.shuffleQuestions) shuffle(snapshot.questions, pick);
+	if (snapshot.shuffleAnswers) {
+		for (const q of snapshot.questions) {
+			if (q.type === "trueFalse" || q.type === "freeText") continue;
+			// Each displayed position points back to its original option, even for identical labels.
+			const order = Array.from(q.options.keys());
+			shuffle(order, pick);
+			q.options = order.map((original) => q.options[original]);
+			if (q.correctIndex !== undefined) q.correctIndex = order.indexOf(q.correctIndex);
+			if (q.correctIndices)
+				q.correctIndices = q.correctIndices.map((original) => order.indexOf(original));
+		}
+	}
 	return {
 		code,
-		quiz: structuredClone(quiz),
+		quiz: snapshot,
 		phase: "lobby",
 		index: -1,
 		version: 0,

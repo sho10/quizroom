@@ -35,6 +35,22 @@ test(
 			assert.equal((await fresh.getQuiz(original.id)).questions[0].image, undefined);
 			assert.equal((await fresh.getQuiz(copy.id)).questions[0].image, image);
 			assert.equal((await fresh.getRoom(snapshot.code)).quiz.questions[0].image, image);
+			const shuffled = await store.saveQuiz({
+				...quiz,
+				shuffleQuestions: true,
+				shuffleAnswers: true,
+				questions: [...quiz.questions, multi, free],
+			});
+			const live = await store.createRoom(shuffled);
+			assert.deepEqual(await fresh.getQuiz(shuffled.id), shuffled);
+			await store.mutate(live.code, (r) => addPlayer(r, "Shuffle"));
+			await store.mutate(live.code, (r) => hostAction(r, "start", r.version, 1000));
+			await store.saveQuiz(quiz, shuffled.id);
+			const resumed = await new PostgresStore(pool).getRoom(live.code);
+			assert.deepEqual(resumed.quiz, live.quiz);
+			assert.equal(resumed.quiz.shuffleAnswers, true);
+			assert.equal(resumed.quiz.shuffleQuestions, true);
+			await store.mutate(live.code, (r) => expire(r, 6000));
 			const draft = await store.saveQuiz({
 				...quiz,
 				questions: [{ ...free, gradingMode: "ai", referenceAnswer: "Cafe" }],

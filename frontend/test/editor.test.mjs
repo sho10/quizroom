@@ -71,3 +71,67 @@ test("editor uploads, preserves, replaces and removes question images", async ()
 	await act(() => root.unmount());
 	window.close();
 });
+
+test("shuffle controls default off and save independently on create and edit", async (t) => {
+	const { window } = new JSDOM("<main></main>");
+	Object.assign(globalThis, {
+		window,
+		document: window.document,
+		IS_REACT_ACT_ENVIRONMENT: true,
+	});
+	const { createRoot } = await import("react-dom/client");
+	const { Editor } = await import("../src/Editor.tsx");
+	const root = createRoot(document.querySelector("main"));
+	t.after(async () => {
+		await act(() => root.unmount());
+		window.close();
+	});
+	const requests = [];
+	t.mock.method(globalThis, "fetch", async (_, request) => {
+		requests.push([request.method, JSON.parse(request.body)]);
+		return Response.json({});
+	});
+	async function open(initial, id) {
+		await act(() =>
+			root.render(
+				createElement(Editor, {
+					key: id ?? "new",
+					id,
+					initial,
+					t: (en) => en,
+					onSaved: () => {},
+				}),
+			),
+		);
+		return [...document.querySelectorAll("label")]
+			.filter((label) => label.textContent.startsWith("Shuffle "))
+			.map((label) => label.querySelector("input"));
+	}
+	const save = () =>
+		act(async () => {
+			document
+				.querySelector("form")
+				.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+		});
+	const controls = await open(quiz);
+	assert.deepEqual(
+		controls.map((c) => c.checked),
+		[false, false],
+	);
+	await act(() => controls[0].click());
+	await save();
+	const created = { ...quiz, shuffleQuestions: true, shuffleAnswers: false };
+	assert.deepEqual(requests[0], ["POST", created]);
+	const edit = await open(created, "saved");
+	assert.deepEqual(
+		edit.map((c) => c.checked),
+		[true, false],
+	);
+	await act(() => edit[1].click());
+	await act(() => edit[0].click());
+	await save();
+	assert.deepEqual(requests[1], [
+		"PUT",
+		{ ...quiz, shuffleQuestions: false, shuffleAnswers: true },
+	]);
+});

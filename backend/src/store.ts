@@ -61,8 +61,9 @@ export class PostgresStore implements Store {
 		return rows.map((r) => summary(r.state));
 	}
 	async createRoom(quiz: QuizInput) {
+		const room = newRoom(roomCode(), quiz);
 		for (let attempt = 0; attempt < 10; attempt++) {
-			const room = newRoom(roomCode(), quiz);
+			if (attempt > 0) room.code = roomCode();
 			const result = await this.pool.query(
 				"INSERT INTO rooms(code,state) VALUES($1,$2) ON CONFLICT DO NOTHING",
 				[room.code, room],
